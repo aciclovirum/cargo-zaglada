@@ -74,8 +74,10 @@
         const dist = Math.hypot(pos.x - jp.x, pos.z - jp.z);
         if (dist < jp.radius && Math.abs(pos.y - jp.y) < 1.1) {
           vel.y = jp.boostY;
-          if (jp.boostX) vel.x = jp.boostX;
-          if (jp.boostZ) vel.z = jp.boostZ;
+          if (jp.boostX || jp.boostZ) {
+            vel.x = jp.boostX || 0;
+            vel.z = jp.boostZ || 0;
+          }
           grounded = false;
           if (callbacks && callbacks.onJumpPad) callbacks.onJumpPad(jp);
         }
