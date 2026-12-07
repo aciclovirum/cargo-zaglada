@@ -151,10 +151,10 @@
       this._addJumpPad(57.2, 7.08, 0, 13.5, -20.1, 0, '#38d4ff', '#99ecff');
 
       // Platformy Północ / Południe <-> 4 Narożne Bastiony Orbitalne (±48, ±48)
-      this._addJumpPad(-8.8, 4.58, -44, 21.5, -24.4, -2.5, '#ffb838', '#ffe49e');
-      this._addJumpPad(8.8, 4.58, -44, 21.5, 24.4, -2.5, '#ffb838', '#ffe49e');
-      this._addJumpPad(-8.8, 4.58, 44, 21.5, -24.4, 2.5, '#ffb838', '#ffe49e');
-      this._addJumpPad(8.8, 4.58, 44, 21.5, 24.4, 2.5, '#ffb838', '#ffe49e');
+      this._addJumpPad(-8.8, 4.58, -44, 22.8, -23.8, -2.4, '#ffb838', '#ffe49e');
+      this._addJumpPad(8.8, 4.58, -44, 22.8, 23.8, -2.4, '#ffb838', '#ffe49e');
+      this._addJumpPad(-8.8, 4.58, 44, 22.8, -23.8, 2.4, '#ffb838', '#ffe49e');
+      this._addJumpPad(8.8, 4.58, 44, 22.8, 23.8, 2.4, '#ffb838', '#ffe49e');
 
       this._addJumpPad(-43.2, 5.58, -48, 19.0, 25.6, 2.6, '#38d4ff', '#99ecff');
       this._addJumpPad(43.2, 5.58, -48, 19.0, -25.6, 2.6, '#38d4ff', '#99ecff');
