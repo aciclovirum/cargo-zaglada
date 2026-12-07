@@ -33,3 +33,5 @@ cargo-zaglada/
 2. Wgraj zawartość folderu `cargo-zaglada` (`index.html`, `css/`, `js/`, `vendor/`, `README.md`).
 3. Włącz **Settings → Pages → Branch: main / (root)**.
 4. Pierwsza osoba w grze klika **STWÓRZ TURNIEJ (HOST)**, a pozostali klikają **DOŁĄCZ DO TURNIEJU** (domyślny pokój: `cargo-turniej`).
+
+https://aciclovirum.github.io/cargo-zaglada/cargo-zaglada/
