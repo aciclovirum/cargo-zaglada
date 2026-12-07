@@ -813,22 +813,16 @@
           this.player.vel.z = moveDir.z * speed;
           this.player.walkBob += dt * 13;
         } else if (this.player.jumpPadTimer <= 0) {
-          // Delikatne sterowanie w powietrzu dopiero po głównej fazie lotu z wyrzutni
           this.player.vel.x = THREE.MathUtils.lerp(this.player.vel.x, moveDir.x * speed, dt * 3.0);
           this.player.vel.z = THREE.MathUtils.lerp(this.player.vel.z, moveDir.z * speed, dt * 3.0);
         }
       } else if (this.player.grounded) {
         this.player.vel.x *= 0.78;
         this.player.vel.z *= 0.78;
-      } else {
-        this.player.vel.x *= 0.992;
-        this.player.vel.z *= 0.992;
-      }
-
-      if (this.keys['Space'] && this.player.grounded) {
-        this.player.vel.y = cfg.JUMP_FORCE;
-        this.player.grounded = false;
-        this.audio.playJump();
+      } else if (this.player.jumpPadTimer <= 0) {
+        const airDrag = Math.pow(0.85, dt);
+        this.player.vel.x *= airDrag;
+        this.player.vel.z *= airDrag;
       }
 
       if (this.player.lavaCooldown > 0) this.player.lavaCooldown -= dt;
@@ -837,7 +831,7 @@
         onJumpPad: (jp) => {
           this.audio.playJumpPad();
           if (jp && (jp.boostX || jp.boostZ)) {
-            this.player.jumpPadTimer = 0.55;
+            this.player.jumpPadTimer = 1.15;
           }
         },
         onTeleport: () => {
