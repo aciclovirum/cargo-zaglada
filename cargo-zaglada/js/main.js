@@ -831,7 +831,7 @@
         onJumpPad: (jp) => {
           this.audio.playJumpPad();
           if (jp && (jp.boostX || jp.boostZ)) {
-            this.player.jumpPadTimer = 1.15;
+            this.player.jumpPadTimer = 2.0;
           }
         },
         onTeleport: () => {
@@ -866,6 +866,10 @@
         }
       });
 
+      if (this.player.grounded) {
+        this.player.jumpPadTimer = 0;
+      }
+      
       this.camera.position.copy(this.player.pos).add(new THREE.Vector3(0, cfg.EYE_HEIGHT, 0));
       this.camera.rotation.order = 'YXZ';
       this.camera.rotation.y = this.player.yaw;
