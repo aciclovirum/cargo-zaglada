@@ -1,0 +1,223 @@
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>CARGO Zagłada — Turniej</title>
+  <link rel="stylesheet" href="css/style.css" />
+</head>
+<body>
+  <canvas id="game-canvas"></canvas>
+
+  <!-- Efekt obrażeń / Quad Damage na krawędziach ekranu -->
+  <div id="screen-flash"></div>
+
+  <!-- Celownik i Hitmarker -->
+  <div id="crosshair" class="hidden">
+    <div class="ch-line ch-top"></div>
+    <div class="ch-line ch-bottom"></div>
+    <div class="ch-line ch-left"></div>
+    <div class="ch-line ch-right"></div>
+    <div class="ch-dot"></div>
+    <div id="hitmarker">
+      <span class="hm-arm hm-1"></span>
+      <span class="hm-arm hm-2"></span>
+      <span class="hm-arm hm-3"></span>
+      <span class="hm-arm hm-4"></span>
+    </div>
+  </div>
+
+  <!-- HUD podczas rozgrywki -->
+  <div id="hud" class="hidden">
+    <div id="hud-top-left">
+      <div id="mode-badge">TRYB: SOLO (FALA 1)</div>
+      <div id="event-feed"></div>
+    </div>
+
+    <div id="hud-top-center">
+      <div id="quad-banner" class="hidden">QUAD DAMAGE 4X — <span id="quad-timer">15.0</span>s</div>
+      <div id="center-announce" class="hidden"></div>
+    </div>
+
+    <div id="hud-top-right">
+      <canvas id="minimap" width="160" height="160"></canvas>
+      <div id="minimap-label">SEKTOR CARGO // TWIERDZA</div>
+    </div>
+
+    <div id="hud-bottom">
+      <div class="hud-panel">
+        <div class="hud-label">PANCERZ</div>
+        <div class="hud-value armor-color" id="hud-armor">50</div>
+      </div>
+
+      <div class="hud-panel hud-panel-main">
+        <div class="hud-label">ZDROWIE</div>
+        <div class="hud-value health-color" id="hud-health">100</div>
+      </div>
+
+      <div class="hud-weapons" id="hud-weapons">
+        <div class="weapon-slot active" data-slot="1"><span class="slot-key">1</span> STRZELBA</div>
+        <div class="weapon-slot" data-slot="2"><span class="slot-key">2</span> GWOŹDZIARKA</div>
+        <div class="weapon-slot" data-slot="3"><span class="slot-key">3</span> RAKIETNICA</div>
+        <div class="weapon-slot" data-slot="4"><span class="slot-key">4</span> RAILGUN</div>
+      </div>
+
+      <div class="hud-panel">
+        <div class="hud-label">AMUNICJA</div>
+        <div class="hud-value ammo-color" id="hud-ammo">30</div>
+      </div>
+
+      <div class="hud-panel">
+        <div class="hud-label">PUNKTY</div>
+        <div class="hud-value score-color" id="hud-score">0</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Tabela Punktów (TAB) -->
+  <div id="scoreboard" class="hidden">
+    <div class="sb-box">
+      <div class="sb-header">
+        <h2>TABELA PUNKTÓW — CARGO ZAGŁADA</h2>
+        <span id="sb-room-info">POKÓJ: cargo-turniej | LIMIT: 10 PKT</span>
+      </div>
+      <table>
+        <thead>
+          <tr>
+            <th>#</th>
+            <th>GRACZ</th>
+            <th>PUNKTY</th>
+            <th>ZGONY</th>
+            <th>STATUS</th>
+          </tr>
+        </thead>
+        <tbody id="scoreboard-body"></tbody>
+      </table>
+      <div class="sb-footer">Przytrzymaj [TAB], aby podejrzeć wyniki</div>
+    </div>
+  </div>
+
+  <!-- Ekran końca rundy / Zwycięzcy Turnieju -->
+  <div id="victory-overlay" class="overlay hidden">
+    <div class="menu-box">
+      <div class="subtitle">KONIEC RUNDY TURNIEJOWEJ</div>
+      <h1 id="victory-title">ZWYCIĘZCA: GRACZ</h1>
+      <p id="victory-stats" class="info-text"></p>
+      <div class="btn-row">
+        <button id="btn-rematch" class="btn btn-primary">NOWA RUNDA TURNIEJU</button>
+        <button id="btn-victory-menu" class="btn btn-secondary">POWRÓT DO MENU</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Menu Główne / Pauza -->
+  <div id="main-menu" class="overlay">
+    <div class="menu-box">
+      <div class="subtitle">ARENA 3D // SILNIK WEBGL P2P</div>
+      <h1>CARGO ZAGŁADA</h1>
+
+      <div id="vendor-warning" class="warning-banner hidden">
+        Tryb offline: umieść pliki <code>three.min.js</code> i <code>peerjs.min.js</code> w folderze <code>vendor/</code> (uruchom <code>vendor/pobierz_biblioteki.bat</code>).
+      </div>
+
+      <div class="menu-grid">
+        <!-- Lewa kolumna: Profil i Ustawienia -->
+        <div class="menu-card">
+          <h3>PROFIL WOJOWNIKA</h3>
+          <label class="field-label">Twój Nick
+            <input type="text" id="input-nick" maxlength="16" value="Ranger" placeholder="Wpisz nick..." />
+          </label>
+
+          <label class="field-label">Kolor Pancerza
+            <div id="color-picker" class="color-picker"></div>
+          </label>
+
+          <div class="row-2">
+            <label class="field-label">Jakość Grafiki
+              <select id="select-quality">
+                <option value="high" selected>Wysoka (Cienie PBR)</option>
+                <option value="medium">Średnia</option>
+                <option value="retro">Retro Piksel (1996)</option>
+              </select>
+            </label>
+
+            <label class="field-label">Czułość Myszy: <span id="sens-val">1.0</span>
+              <input type="range" id="input-sens" min="0.3" max="2.5" step="0.1" value="1.0" />
+            </label>
+          </div>
+
+          <div class="controls-hint">
+            <strong>Sterowanie:</strong> WASD — ruch | Spacja — skok | Shift — sprint | 1-4 / Kółko — broń | LPM — strzał | TAB — punkty | ESC — pauza
+          </div>
+        </div>
+
+        <!-- Prawa kolumna: Wybór Mapy i Trybu -->
+        <div class="menu-card">
+          <h3>WYBIERZ ARENĘ I TRYB GRY</h3>
+
+          <label class="field-label">Arena (Mapa)
+            <select id="select-map">
+              <option value="twierdza" selected>1. Sektor CARGO — Twierdza Lawy (90×90)</option>
+              <option value="kosmos">2. Orbita Zagłady — Kosmiczne Platformy (160×160)</option>
+            </select>
+          </label>
+          <div id="map-desc" class="map-desc-box">
+            Wielopoziomowa twierdza z jeziorem lawy, krużgankami i teleportem Slipgate.
+          </div>
+
+          <hr class="divider" />
+
+          <div class="mode-section">
+            <div class="mode-title">1. TURNIEJ SIECIOWY (P2P LAN / ONLINE)</div>
+            <div class="row-2">
+              <label class="field-label">Nazwa Pokoju
+                <input type="text" id="input-room" maxlength="24" value="cargo-turniej" />
+              </label>
+              <label class="field-label">Limit Punktów
+                <select id="select-limit">
+                  <option value="5">5 Punktów</option>
+                  <option value="10" selected>10 Punktów</option>
+                  <option value="15">15 Punktów</option>
+                  <option value="25">25 Punktów</option>
+                </select>
+              </label>
+            </div>
+            <div class="btn-row">
+              <button id="btn-host" class="btn btn-primary">STWÓRZ TURNIEJ (HOST)</button>
+              <button id="btn-join" class="btn btn-accent">DOŁĄCZ DO TURNIEJU</button>
+            </div>
+            <div id="net-status" class="net-status">Status sieci: Gotowy do połączenia P2P</div>
+          </div>
+
+          <hr class="divider" />
+
+          <div class="mode-section">
+            <div class="mode-title">2. ARENA SOLO (FALE PRZECIWNIKÓW)</div>
+            <p class="small-desc">Walcz z falami Żołdaków, Ogrów, Rycerzy Śmierci i Szamblerów na wybranej arenie.</p>
+            <button id="btn-solo" class="btn btn-secondary btn-full">ZAGRAJ SOLO (FALE)</button>
+          </div>
+
+          <button id="btn-resume" class="btn btn-resume btn-full hidden">WRÓĆ DO GRY (ESC)</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Lokalne biblioteki z folderu vendor/ (z automatycznym fallbackiem sieciowym) -->
+  <script src="vendor/three.min.js"></script>
+  <script src="vendor/peerjs.min.js"></script>
+
+  <!-- Moduły silnika gry -->
+  <script src="js/config.js"></script>
+  <script src="js/assets/textures.js"></script>
+  <script src="js/assets/audio.js"></script>
+  <script src="js/world/map-twierdza.js"></script>
+  <script src="js/world/map-kosmos.js"></script>
+  <script src="js/world/physics.js"></script>
+  <script src="js/gameplay/weapons.js"></script>
+  <script src="js/gameplay/enemies.js"></script>
+  <script src="js/gameplay/remote-player.js"></script>
+  <script src="js/network.js"></script>
+  <script src="js/main.js"></script>
+</body>
+</html>
