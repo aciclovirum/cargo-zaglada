@@ -133,33 +133,33 @@
       this._addVisualPlate(0, 9.52, -18.5, 3.8, 3.8, this._createRuneMat(1, 1));
 
       // =========================================================
-      // 6. SKOCZNIE ORBITALNE (STRZAŁKA WSKAZUJE DOKŁADNY KIERUNEK LOTU)
+      // 6. SKOCZNIE ORBITALNE (WEWNĄTRZ PLATFORM, STRZAŁKA = KIERUNEK LOTU)
       // =========================================================
-      // Centrum -> Wyspa Quad Damage (Y = 0.4 -> Y = 9.5, Z = -6.5 -> Z = -18.5)
-      this._addJumpPad(0, 0.45, -6.5, 24.8, 0, -8.4, '#a84dff', '#e0aaff');
+      // Centrum -> Wyspa Quad Damage (Y = 0.0 -> Y = 9.5, Z = -6.5 -> Z = -18.5)
+      this._addJumpPad(0, 0.08, -6.5, 25.4, 0, -8.3, '#a84dff', '#e0aaff');
 
       // Centrum <-> Skrzydła Zachód / Wschód
-      this._addJumpPad(-10.5, 0.08, 0, 17.5, -17.2, 0, '#38d4ff', '#99ecff');
-      this._addJumpPad(10.5, 0.08, 0, 17.5, 17.2, 0, '#38d4ff', '#99ecff');
-      this._addJumpPad(-24.5, 2.58, 0, 13.5, 16.0, 0, '#38d4ff', '#99ecff');
-      this._addJumpPad(24.5, 2.58, 0, 13.5, -16.0, 0, '#38d4ff', '#99ecff');
+      this._addJumpPad(-10.5, 0.08, 0, 17.8, -16.9, 0, '#38d4ff', '#99ecff');
+      this._addJumpPad(10.5, 0.08, 0, 17.8, 16.9, 0, '#38d4ff', '#99ecff');
+      this._addJumpPad(-25.2, 2.58, 0, 13.5, 15.6, 0, '#38d4ff', '#99ecff');
+      this._addJumpPad(25.2, 2.58, 0, 13.5, -15.6, 0, '#38d4ff', '#99ecff');
 
       // Skrzydła Zachód / Wschód <-> Dalekie Stacje Przekaźnikowe (±62)
-      this._addJumpPad(-37.5, 2.58, 0, 21.5, -17.5, 0, '#a84dff', '#e0aaff');
-      this._addJumpPad(37.5, 2.58, 0, 21.5, 17.5, 0, '#a84dff', '#e0aaff');
-      this._addJumpPad(-55.5, 7.08, 0, 13.0, 18.5, 0, '#38d4ff', '#99ecff');
-      this._addJumpPad(55.5, 7.08, 0, 13.0, -18.5, 0, '#38d4ff', '#99ecff');
+      this._addJumpPad(-36.8, 2.58, 0, 21.8, -17.6, 0, '#a84dff', '#e0aaff');
+      this._addJumpPad(36.8, 2.58, 0, 21.8, 17.6, 0, '#a84dff', '#e0aaff');
+      this._addJumpPad(-57.2, 7.08, 0, 13.5, 20.1, 0, '#38d4ff', '#99ecff');
+      this._addJumpPad(57.2, 7.08, 0, 13.5, -20.1, 0, '#38d4ff', '#99ecff');
 
       // Platformy Północ / Południe <-> 4 Narożne Bastiony Orbitalne (±48, ±48)
-      this._addJumpPad(-9.5, 4.58, -44, 21.0, -24.2, -2.6, '#ffb838', '#ffe49e');
-      this._addJumpPad(9.5, 4.58, -44, 21.0, 24.2, -2.6, '#ffb838', '#ffe49e');
-      this._addJumpPad(-9.5, 4.58, 44, 21.0, -24.2, 2.6, '#ffb838', '#ffe49e');
-      this._addJumpPad(9.5, 4.58, 44, 21.0, 24.2, 2.6, '#ffb838', '#ffe49e');
+      this._addJumpPad(-8.8, 4.58, -44, 21.5, -24.4, -2.5, '#ffb838', '#ffe49e');
+      this._addJumpPad(8.8, 4.58, -44, 21.5, 24.4, -2.5, '#ffb838', '#ffe49e');
+      this._addJumpPad(-8.8, 4.58, 44, 21.5, -24.4, 2.5, '#ffb838', '#ffe49e');
+      this._addJumpPad(8.8, 4.58, 44, 21.5, 24.4, 2.5, '#ffb838', '#ffe49e');
 
-      this._addJumpPad(-42.0, 5.58, -48, 18.5, 24.5, 2.6, '#38d4ff', '#99ecff');
-      this._addJumpPad(42.0, 5.58, -48, 18.5, -24.5, 2.6, '#38d4ff', '#99ecff');
-      this._addJumpPad(-42.0, 5.58, 48, 18.5, 24.5, -2.6, '#38d4ff', '#99ecff');
-      this._addJumpPad(42.0, 5.58, 48, 18.5, -24.5, -2.6, '#38d4ff', '#99ecff');
+      this._addJumpPad(-43.2, 5.58, -48, 19.0, 25.6, 2.6, '#38d4ff', '#99ecff');
+      this._addJumpPad(43.2, 5.58, -48, 19.0, -25.6, 2.6, '#38d4ff', '#99ecff');
+      this._addJumpPad(-43.2, 5.58, 48, 19.0, 25.6, -2.6, '#38d4ff', '#99ecff');
+      this._addJumpPad(43.2, 5.58, 48, 19.0, -25.6, -2.6, '#38d4ff', '#99ecff');
 
       // =========================================================
       // 7. TELEPORTERY SLIPGATE (Północ <-> Południe oraz Daleki Zachód <-> Daleki Wschód)
@@ -310,32 +310,39 @@
     _addJumpPad(x, y, z, boostY, boostX = 0, boostZ = 0, borderHex = '#38d4ff', arrowHex = '#99ecff') {
       const isVertical = Math.hypot(boostX, boostZ) < 0.1;
       const tex = this.tex.getJumpPadTexture(borderHex, arrowHex, isVertical);
-      const mesh = new THREE.Mesh(
-        new THREE.CylinderGeometry(1.35, 1.55, 0.2, 16),
-        new THREE.MeshBasicMaterial({ map: tex })
+
+      const padGroup = new THREE.Group();
+      padGroup.position.set(x, y, z);
+
+      // Podstawa cylindryczna
+      const base = new THREE.Mesh(
+        new THREE.CylinderGeometry(1.35, 1.5, 0.16, 20),
+        new THREE.MeshStandardMaterial({ color: 0x1a2233, metalness: 0.7, roughness: 0.35 })
       );
-      mesh.position.set(x, y, z);
+      padGroup.add(base);
 
-      // Obrót cylindra dokładnie zgodnie z kierunkiem wyrzutu (boostX, boostZ)
+      // Górny dysk ze strzałką zorientowaną ściśle wzdłuż lokalnej osi +Z
+      const discGeo = new THREE.CircleGeometry(1.32, 20);
+      discGeo.rotateX(-Math.PI / 2);
+      discGeo.rotateY(Math.PI);
+      const disc = new THREE.Mesh(discGeo, new THREE.MeshBasicMaterial({ map: tex }));
+      disc.position.y = 0.09;
+      padGroup.add(disc);
+
       if (!isVertical) {
-        mesh.rotation.y = Math.atan2(-boostX, -boostZ);
+        // Grot 3D skierowany ściśle wzdłuż lokalnej osi +Z
+        const tipGeo = new THREE.ConeGeometry(0.26, 0.5, 4);
+        tipGeo.rotateX(Math.PI / 2);
+        const tip = new THREE.Mesh(tipGeo, new THREE.MeshBasicMaterial({ color: arrowHex }));
+        tip.position.set(0, 0.22, 1.25);
+        padGroup.add(tip);
 
-        // Dodatkowy grot 3D na przedniej krawędzi wyrzutni wskazujący kierunek lotu
-        const len = Math.hypot(boostX, boostZ);
-        const nx = boostX / len;
-        const nz = boostZ / len;
-        const tip = new THREE.Mesh(
-          new THREE.ConeGeometry(0.28, 0.55, 4),
-          new THREE.MeshBasicMaterial({ color: arrowHex })
-        );
-        tip.position.set(x + nx * 1.45, y + 0.28, z + nz * 1.45);
-        tip.rotation.x = Math.PI / 2;
-        tip.rotation.z = Math.atan2(-nx, nz);
-        this.group.add(tip);
+        // Obrót całej trampoliny tak, aby lokalne +Z wskazywało dokładnie (boostX, boostZ)
+        padGroup.rotation.y = Math.atan2(boostX, boostZ);
       }
 
-      this.group.add(mesh);
-      this.jumpPads.push({ x, y, z, radius: 1.55, boostY, boostX, boostZ });
+      this.group.add(padGroup);
+      this.jumpPads.push({ x, y, z, radius: 1.5, boostY, boostX, boostZ });
     }
 
     _addTeleporter(x, y, z, dest) {
