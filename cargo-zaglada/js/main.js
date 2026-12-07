@@ -825,6 +825,12 @@
         this.player.vel.z *= airDrag;
       }
 
+      if (this.keys['Space'] && this.player.grounded) {
+        this.player.vel.y = cfg.JUMP_FORCE;
+        this.player.grounded = false;
+        this.audio.playJump();
+      }
+
       if (this.player.lavaCooldown > 0) this.player.lavaCooldown -= dt;
 
       this.player.grounded = this.physics.resolvePlayer(this.player.pos, this.player.vel, dt, {
@@ -869,13 +875,12 @@
       if (this.player.grounded) {
         this.player.jumpPadTimer = 0;
       }
-      
+
       this.camera.position.copy(this.player.pos).add(new THREE.Vector3(0, cfg.EYE_HEIGHT, 0));
       this.camera.rotation.order = 'YXZ';
       this.camera.rotation.y = this.player.yaw;
       this.camera.rotation.x = this.player.pitch;
     }
-  }
 
   window.addEventListener('DOMContentLoaded', async () => {
     try {
