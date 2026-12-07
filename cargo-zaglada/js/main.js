@@ -180,8 +180,11 @@
     _bindEvents() {
       window.addEventListener('resize', () => this._onResize());
 
-      document.addEventListener('keydown', (e) => {
+    document.addEventListener('keydown', (e) => {
         this.keys[e.code] = true;
+        if (e.code === 'Space' && this.isPlaying && !this.paused) {
+          e.preventDefault();
+        }
         if (['Digit1', 'Digit2', 'Digit3', 'Digit4'].includes(e.code)) {
           const slot = Number(e.code.replace('Digit', ''));
           this.weapons.selectWeapon(slot);
