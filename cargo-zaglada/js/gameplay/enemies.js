@@ -109,7 +109,7 @@
 
     update(dt, playerPos, onPlayerDamaged, onWaveCleared, onEnemyKilled) {
       let aliveCount = 0;
-      const voidLimit = typeof this.map.voidY === 'number' ? this.map.voidY : -12;
+      const voidLimit = typeof this.map.voidY === 'number' ? this.map.voidY : -14;
       const halfBound = ((this.map && this.map.mapSize ? this.map.mapSize : 164) * 0.5) - 2;
 
       for (const e of this.enemies) {
@@ -148,7 +148,11 @@
           const nextZ = e.basePos.z + dirZ * e.def.speed * dt;
 
           const safeAhead = this.physics.hasGroundAt(nextX, e.basePos.y, nextZ, 2.5);
-          const inLava = this.map.id === 'twierdza' && Math.abs(nextX) < 10.5 && Math.abs(nextZ) < 10.5 && e.basePos.y < 1;
+          const inLava = this.map.id === 'twierdza'
+            && Math.abs(nextX) < 12.2
+            && Math.abs(nextZ) < 12.2
+            && e.basePos.y > -2.5
+            && e.basePos.y < 1.0;
 
           if (safeAhead && !inLava) {
             e.basePos.x = THREE.MathUtils.clamp(nextX, -halfBound, halfBound);
