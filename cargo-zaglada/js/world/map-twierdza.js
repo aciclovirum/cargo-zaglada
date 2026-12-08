@@ -66,25 +66,33 @@
       const stone4 = this.tex.getStoneTextures(8, 8);
       const metal = this.tex.getMetalTextures(2, 2);
       const rune = this.tex.getRuneWallTexture();
-
+      
       this.matFloor = new THREE.MeshStandardMaterial({
         map: stone4.map,
         bumpMap: stone4.bumpMap,
         bumpScale: 0.08,
-        roughness: 0.85
+        roughnessMap: stone4.roughnessMap,
+        metalnessMap: stone4.metalnessMap,
+        roughness: 1.0,
+        metalness: 1.0
       });
       this.matWall = new THREE.MeshStandardMaterial({
         map: stone1.map,
         bumpMap: stone1.bumpMap,
         bumpScale: 0.1,
-        roughness: 0.8
+        roughnessMap: stone1.roughnessMap,
+        metalnessMap: stone1.metalnessMap,
+        roughness: 1.0,
+        metalness: 1.0
       });
       this.matMetal = new THREE.MeshStandardMaterial({
         map: metal.map,
-        bumpMap: metal.bumpMap || null,
-        bumpScale: 0.05,
-        roughness: 0.55,
-        metalness: 0.45
+        bumpMap: metal.bumpMap,
+        bumpScale: 0.06,
+        roughnessMap: metal.roughnessMap,
+        metalnessMap: metal.metalnessMap,
+        roughness: 1.0,
+        metalness: 1.0
       });
 
       this.runeTexData = rune;
