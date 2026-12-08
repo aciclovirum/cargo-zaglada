@@ -454,9 +454,9 @@
       }
 
       const geo = new THREE.ExtrudeGeometry(shape, { depth: width, bevelEnabled: false });
-      geo.rotateY(Math.PI / 2);
+      geo.rotateY(-Math.PI / 2);
       const mesh = new THREE.Mesh(geo, this.matWall);
-      mesh.position.set(centerX - width / 2, yLow, centerZ);
+      mesh.position.set(centerX + width / 2, yLow, centerZ);
       mesh.castShadow = true;
       mesh.receiveShadow = true;
       this.group.add(mesh);
