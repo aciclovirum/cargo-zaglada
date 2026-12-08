@@ -50,22 +50,30 @@
         map: deck4.map,
         bumpMap: deck4.bumpMap,
         bumpScale: 0.06,
-        roughness: 0.45,
-        metalness: 0.55
+        roughnessMap: deck4.roughnessMap,
+        metalnessMap: deck4.metalnessMap,
+        roughness: 1.0,
+        metalness: 1.0
       });
 
       this.matDeckWing = new THREE.MeshStandardMaterial({
         map: deck2.map,
         bumpMap: deck2.bumpMap,
         bumpScale: 0.06,
-        roughness: 0.5,
-        metalness: 0.5
+        roughnessMap: deck2.roughnessMap,
+        metalnessMap: deck2.metalnessMap,
+        roughness: 1.0,
+        metalness: 1.0
       });
 
       this.matTrim = new THREE.MeshStandardMaterial({
         map: metal.map,
-        roughness: 0.4,
-        metalness: 0.65
+        bumpMap: metal.bumpMap,
+        bumpScale: 0.06,
+        roughnessMap: metal.roughnessMap,
+        metalnessMap: metal.metalnessMap,
+        roughness: 1.0,
+        metalness: 1.0
       });
 
       this.matNeonCyan = new THREE.MeshBasicMaterial({ color: 0x38d4ff });
