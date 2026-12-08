@@ -180,7 +180,7 @@
     _bindEvents() {
       window.addEventListener('resize', () => this._onResize());
 
-    document.addEventListener('keydown', (e) => {
+      document.addEventListener('keydown', (e) => {
         this.keys[e.code] = true;
         if (e.code === 'Space' && this.isPlaying && !this.paused) {
           e.preventDefault();
@@ -648,6 +648,7 @@
       } else {
         quadBanner.classList.add('hidden');
       }
+
       const heatWrap = document.getElementById('plasma-heat-wrap');
       if (heatWrap) {
         if (this.weapons.currentSlot === 5 || this.weapons.plasmaHeat > 0.01) {
