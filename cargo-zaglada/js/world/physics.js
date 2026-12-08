@@ -34,7 +34,7 @@
               else if (vel.x < 0) pos.x = c.maxX + r;
               vel.x = 0;
             }
-          } else if (pos.y < c.maxY - 0.28 && pos.y + h > c.minY + 0.05) {
+          } else if (pos.y < c.maxY - 0.45 && pos.y + h > c.minY + 0.05) {
             if (vel.x > 0) pos.x = c.minX - r;
             else if (vel.x < 0) pos.x = c.maxX + r;
             vel.x = 0;
@@ -54,7 +54,7 @@
               else if (vel.z < 0) pos.z = c.maxZ + r;
               vel.z = 0;
             }
-          } else if (pos.y < c.maxY - 0.28 && pos.y + h > c.minY + 0.05) {
+          } else if (pos.y < c.maxY - 0.45 && pos.y + h > c.minY + 0.05) {
             if (vel.z > 0) pos.z = c.minZ - r;
             else if (vel.z < 0) pos.z = c.maxZ + r;
             vel.z = 0;
