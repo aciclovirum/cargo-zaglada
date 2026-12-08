@@ -6,10 +6,13 @@
       this.scene = scene;
       this.particles = [];
       this.beams = [];
+      this.shockwaves = [];
+      this.fireballs = [];
+      this.flashLights = [];
     }
 
     spawnBurst(pos, color, count = 10, speed = 7) {
-      const geo = new THREE.BoxGeometry(0.14, 0.14, 0.14);
+      const geo = new THREE.BoxGeometry(0.13, 0.13, 0.13);
       const mat = new THREE.MeshBasicMaterial({ color });
       for (let i = 0; i < count; i++) {
         const m = new THREE.Mesh(geo, mat);
@@ -19,30 +22,173 @@
           Math.random() * speed + 1.5,
           (Math.random() - 0.5) * speed * 2
         );
+        m.rotation.set(Math.random() * 6, Math.random() * 6, Math.random() * 6);
         this.scene.add(m);
-        this.particles.push({ mesh: m, vel, life: 0.45 + Math.random() * 0.25 });
+        this.particles.push({
+          mesh: m,
+          vel,
+          gravity: 18,
+          drag: 0.98,
+          scaleEnd: 0.2,
+          life: 0.42 + Math.random() * 0.28,
+          maxLife: 0.7
+        });
+      }
+    }
+
+    spawnSmoke(pos, color = 0x443c38, count = 3, speed = 1.6, size = 0.26) {
+      const geo = new THREE.DodecahedronGeometry(size, 0);
+      for (let i = 0; i < count; i++) {
+        const mat = new THREE.MeshBasicMaterial({
+          color,
+          transparent: true,
+          opacity: 0.45
+        });
+        const m = new THREE.Mesh(geo, mat);
+        m.position.copy(pos).add(new THREE.Vector3(
+          (Math.random() - 0.5) * 0.25,
+          (Math.random() - 0.5) * 0.25,
+          (Math.random() - 0.5) * 0.25
+        ));
+        const vel = new THREE.Vector3(
+          (Math.random() - 0.5) * speed,
+          0.9 + Math.random() * speed,
+          (Math.random() - 0.5) * speed
+        );
+        this.scene.add(m);
+        const life = 0.45 + Math.random() * 0.35;
+        this.particles.push({
+          mesh: m,
+          vel,
+          gravity: -1.8, // Dym unosi się lekko ku górze
+          drag: 0.95,
+          scaleEnd: 2.2,
+          life,
+          maxLife: life
+        });
+      }
+    }
+
+    spawnShockwave(pos, color = 0xff6622, maxRadius = 5.0, duration = 0.36) {
+      const geo = new THREE.RingGeometry(0.35, 0.75, 24);
+      const mat = new THREE.MeshBasicMaterial({
+        color,
+        side: THREE.DoubleSide,
+        transparent: true,
+        opacity: 0.85
+      });
+      const ring = new THREE.Mesh(geo, mat);
+      ring.position.copy(pos);
+      ring.rotation.x = -Math.PI / 2 + (Math.random() - 0.5) * 0.35;
+      ring.rotation.y = (Math.random() - 0.5) * 0.35;
+      this.scene.add(ring);
+
+      this.shockwaves.push({
+        mesh: ring,
+        maxRadius,
+        life: duration,
+        maxLife: duration
+      });
+    }
+
+    spawnExplosion(pos, color = 0xff5511, radius = 5.0) {
+      const scale = Math.max(0.45, radius / 5.0);
+
+      // 1. Wewnętrzny rozbłysk białego żaru + zewnętrzna kula ognia/plazmy
+      const innerMat = new THREE.MeshBasicMaterial({
+        color: 0xffffff,
+        transparent: true,
+        opacity: 0.95
+      });
+      const inner = new THREE.Mesh(new THREE.SphereGeometry(0.45 * scale, 12, 10), innerMat);
+      inner.position.copy(pos);
+      this.scene.add(inner);
+
+      const outerMat = new THREE.MeshBasicMaterial({
+        color,
+        transparent: true,
+        opacity: 0.78
+      });
+      const outer = new THREE.Mesh(new THREE.SphereGeometry(0.75 * scale, 14, 12), outerMat);
+      outer.position.copy(pos);
+      this.scene.add(outer);
+
+      const dur = 0.26 + 0.1 * scale;
+      this.fireballs.push({
+        inner,
+        outer,
+        targetScale: 3.4 * scale,
+        life: dur,
+        maxLife: dur
+      });
+
+      // 2. Pierścień fali uderzeniowej
+      this.spawnShockwave(pos, color, Math.max(2.0, radius * 0.95), 0.34);
+
+      // 3. Dynamiczne światło wybuchu oświetlające ściany
+      const light = new THREE.PointLight(color, 4.5 * scale, 18 * scale);
+      light.position.copy(pos);
+      this.scene.add(light);
+      this.flashLights.push({
+        light,
+        maxIntensity: 4.5 * scale,
+        life: 0.32,
+        maxLife: 0.32
+      });
+
+      // 4. Iskry oraz chmura dymu
+      this.spawnBurst(pos, color, Math.round(22 * scale), 11 * scale);
+      if (radius > 2.5) {
+        this.spawnSmoke(pos, 0x2c2420, 5, 2.4, 0.35);
       }
     }
 
     spawnBeam(start, end, color, thickness = 0.06, duration = 0.28) {
       const dist = start.distanceTo(end);
       if (dist < 0.1) return;
-      const geo = new THREE.CylinderGeometry(thickness, thickness, dist, 6);
+      const geo = new THREE.CylinderGeometry(thickness, thickness, dist, 8);
       geo.rotateX(Math.PI / 2);
-      const mat = new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.9 });
+      const mat = new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.92 });
       const mesh = new THREE.Mesh(geo, mat);
       mesh.position.copy(start).lerp(end, 0.5);
       mesh.lookAt(end);
       this.scene.add(mesh);
       this.beams.push({ mesh, life: duration, maxLife: duration });
+
+      // Dla grubych wiązek (Railgun) dodaj biały rdzeń wewnętrzny
+      if (thickness >= 0.06) {
+        const coreGeo = new THREE.CylinderGeometry(thickness * 0.38, thickness * 0.38, dist, 6);
+        coreGeo.rotateX(Math.PI / 2);
+        const coreMat = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.95 });
+        const coreMesh = new THREE.Mesh(coreGeo, coreMat);
+        coreMesh.position.copy(start).lerp(end, 0.5);
+        coreMesh.lookAt(end);
+        this.scene.add(coreMesh);
+        this.beams.push({ mesh: coreMesh, life: duration * 0.85, maxLife: duration * 0.85 });
+      }
     }
 
     update(dt) {
       for (let i = this.particles.length - 1; i >= 0; i--) {
         const p = this.particles[i];
         p.life -= dt;
-        p.vel.y -= 18 * dt;
+        p.vel.y -= (p.gravity !== undefined ? p.gravity : 18) * dt;
+        if (p.drag) {
+          p.vel.multiplyScalar(p.drag);
+        }
         p.mesh.position.addScaledVector(p.vel, dt);
+        p.mesh.rotation.x += dt * 4;
+        p.mesh.rotation.y += dt * 5;
+
+        const ratio = Math.max(0, p.life / (p.maxLife || 0.6));
+        if (p.mesh.material && p.mesh.material.transparent) {
+          p.mesh.material.opacity = ratio * 0.55;
+        }
+        if (p.scaleEnd) {
+          const s = THREE.MathUtils.lerp(p.scaleEnd, 1.0, ratio);
+          p.mesh.scale.setScalar(s);
+        }
+
         if (p.life <= 0) {
           this.scene.remove(p.mesh);
           this.particles.splice(i, 1);
@@ -52,10 +198,55 @@
       for (let i = this.beams.length - 1; i >= 0; i--) {
         const b = this.beams[i];
         b.life -= dt;
-        b.mesh.material.opacity = Math.max(0, b.life / b.maxLife);
+        const ratio = Math.max(0, b.life / b.maxLife);
+        b.mesh.material.opacity = ratio;
+        b.mesh.scale.set(ratio, ratio, 1);
         if (b.life <= 0) {
           this.scene.remove(b.mesh);
           this.beams.splice(i, 1);
+        }
+      }
+
+      for (let i = this.shockwaves.length - 1; i >= 0; i--) {
+        const sw = this.shockwaves[i];
+        sw.life -= dt;
+        const progress = 1 - Math.max(0, sw.life / sw.maxLife);
+        const s = 1 + progress * sw.maxRadius * 1.4;
+        sw.mesh.scale.setScalar(s);
+        sw.mesh.material.opacity = (1 - progress) * 0.85;
+        if (sw.life <= 0) {
+          this.scene.remove(sw.mesh);
+          this.shockwaves.splice(i, 1);
+        }
+      }
+
+      for (let i = this.fireballs.length - 1; i >= 0; i--) {
+        const fb = this.fireballs[i];
+        fb.life -= dt;
+        const progress = 1 - Math.max(0, fb.life / fb.maxLife);
+        const ease = 1 - Math.pow(1 - progress, 3);
+        const s = 0.5 + ease * fb.targetScale;
+
+        fb.inner.scale.setScalar(s * 0.72);
+        fb.outer.scale.setScalar(s);
+        fb.inner.material.opacity = Math.max(0, (1 - progress * 1.35));
+        fb.outer.material.opacity = Math.max(0, (1 - progress) * 0.78);
+
+        if (fb.life <= 0) {
+          this.scene.remove(fb.inner);
+          this.scene.remove(fb.outer);
+          this.fireballs.splice(i, 1);
+        }
+      }
+
+      for (let i = this.flashLights.length - 1; i >= 0; i--) {
+        const fl = this.flashLights[i];
+        fl.life -= dt;
+        const ratio = Math.max(0, fl.life / fl.maxLife);
+        fl.light.intensity = fl.maxIntensity * ratio * ratio;
+        if (fl.life <= 0) {
+          this.scene.remove(fl.light);
+          this.flashLights.splice(i, 1);
         }
       }
     }
@@ -72,6 +263,11 @@
       this.currentSlot = 1;
       this.cooldown = 0;
       this.recoil = 0;
+      this.recoilPitch = 0;
+      this.switchAnim = 0;
+      this.nailSpinSpeed = 0;
+      this.flashTimer = 0;
+
       this.plasmaHeat = 0;
       this.plasmaOverheated = false;
       this.plasmaLockTimer = 0;
@@ -86,7 +282,17 @@
       };
 
       this.projectiles = [];
+      this.weaponModels = {};
+      this.muzzleOffsets = {
+        1: new THREE.Vector3(0, 0.03, -0.78),
+        2: new THREE.Vector3(0, 0.02, -0.80),
+        3: new THREE.Vector3(0, 0.04, -0.86),
+        4: new THREE.Vector3(0, 0.03, -0.88),
+        5: new THREE.Vector3(0, 0.02, -0.78)
+      };
+
       this._buildViewModel();
+      this.selectWeapon(1);
     }
 
     resetAmmo() {
@@ -104,35 +310,234 @@
 
     _buildViewModel() {
       this.viewGroup = new THREE.Group();
-      const bodyMat = new THREE.MeshStandardMaterial({ color: 0x3b3532, metalness: 0.7, roughness: 0.35 });
-      const barrelMat = new THREE.MeshStandardMaterial({ color: 0x7a4828, metalness: 0.6, roughness: 0.4 });
 
-      this.gunBody = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.16, 0.55), bodyMat);
-      this.gunBarrel = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.045, 0.52, 8), barrelMat);
-      this.gunBarrel.rotation.x = Math.PI / 2;
-      this.gunBarrel.position.set(0, 0.04, -0.35);
+      // Wspólne materiały PBR dla wszystkich 5 modeli broni
+      const matDarkSteel = new THREE.MeshStandardMaterial({ color: 0x252830, metalness: 0.82, roughness: 0.28 });
+      const matGunmetal = new THREE.MeshStandardMaterial({ color: 0x454b56, metalness: 0.74, roughness: 0.36 });
+      const matBrass = new THREE.MeshStandardMaterial({ color: 0xc28438, metalness: 0.80, roughness: 0.30 });
+      const matWood = new THREE.MeshStandardMaterial({ color: 0x5c321c, metalness: 0.08, roughness: 0.75 });
+      const matHazard = new THREE.MeshStandardMaterial({ color: 0xd9681e, metalness: 0.35, roughness: 0.45 });
 
-      this.muzzleCore = new THREE.Mesh(
-        new THREE.BoxGeometry(0.09, 0.09, 0.2),
-        new THREE.MeshBasicMaterial({ color: 0xffaa44 })
+      // =========================================================
+      // 1. STRZELBA DWULUFOWA (COMBAT SHOTGUN)
+      // =========================================================
+      const g1 = new THREE.Group();
+      const stock1 = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.14, 0.34), matWood);
+      stock1.position.set(0, -0.04, 0.12);
+      stock1.rotation.x = 0.16;
+
+      const receiver1 = new THREE.Mesh(new THREE.BoxGeometry(0.13, 0.13, 0.24), matDarkSteel);
+      receiver1.position.set(0, 0.01, -0.10);
+
+      const breach1 = new THREE.Mesh(new THREE.BoxGeometry(0.136, 0.05, 0.08), matBrass);
+      breach1.position.set(0, 0.04, -0.18);
+
+      const barrelGeo1 = new THREE.CylinderGeometry(0.029, 0.032, 0.58, 12);
+      barrelGeo1.rotateX(Math.PI / 2);
+      const barrelL = new THREE.Mesh(barrelGeo1, matGunmetal);
+      barrelL.position.set(-0.031, 0.035, -0.47);
+      const barrelR = new THREE.Mesh(barrelGeo1, matGunmetal);
+      barrelR.position.set(0.031, 0.035, -0.47);
+
+      const pump1 = new THREE.Mesh(new THREE.BoxGeometry(0.115, 0.075, 0.24), matWood);
+      pump1.position.set(0, -0.015, -0.40);
+
+      const sight1 = new THREE.Mesh(new THREE.BoxGeometry(0.014, 0.022, 0.02), matBrass);
+      sight1.position.set(0, 0.072, -0.73);
+
+      g1.add(stock1, receiver1, breach1, barrelL, barrelR, pump1, sight1);
+      this.weaponModels[1] = g1;
+
+      // =========================================================
+      // 2. GWOŹDZIARKA ROTACYJNA (4-BARREL NAILGUN)
+      // =========================================================
+      const g2 = new THREE.Group();
+      const body2 = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.17, 0.38), matDarkSteel);
+      body2.position.set(0, 0.0, -0.08);
+
+      const handle2 = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.05, 0.28), matGunmetal);
+      handle2.position.set(0, 0.115, -0.08);
+
+      // Bęben z zapasem gwoździ po lewej stronie
+      const drumGeo2 = new THREE.CylinderGeometry(0.085, 0.085, 0.11, 14);
+      drumGeo2.rotateZ(Math.PI / 2);
+      const drum2 = new THREE.Mesh(drumGeo2, matBrass);
+      drum2.position.set(-0.11, -0.02, -0.12);
+
+      // Obrotowy zespół 4 luf
+      this.nailRotor = new THREE.Group();
+      this.nailRotor.position.set(0, 0.02, -0.48);
+      const subBarrelGeo = new THREE.CylinderGeometry(0.016, 0.018, 0.56, 8);
+      subBarrelGeo.rotateX(Math.PI / 2);
+      for (let i = 0; i < 4; i++) {
+        const ang = (i * Math.PI) / 2 + Math.PI / 4;
+        const sb = new THREE.Mesh(subBarrelGeo, matGunmetal);
+        sb.position.set(Math.cos(ang) * 0.036, Math.sin(ang) * 0.036, 0);
+        this.nailRotor.add(sb);
+      }
+      const clampGeo = new THREE.CylinderGeometry(0.062, 0.062, 0.035, 14);
+      clampGeo.rotateX(Math.PI / 2);
+      const clampFront = new THREE.Mesh(clampGeo, matDarkSteel);
+      clampFront.position.z = -0.22;
+      const clampMid = new THREE.Mesh(clampGeo, matBrass);
+      clampMid.position.z = 0.04;
+      this.nailRotor.add(clampFront, clampMid);
+
+      g2.add(body2, handle2, drum2, this.nailRotor);
+      this.weaponModels[2] = g2;
+
+      // =========================================================
+      // 3. RAKIETNICA (HEAVY ROCKET LAUNCHER)
+      // =========================================================
+      const g3 = new THREE.Group();
+      const tubeGeo3 = new THREE.CylinderGeometry(0.082, 0.086, 0.84, 16);
+      tubeGeo3.rotateX(Math.PI / 2);
+      const tube3 = new THREE.Mesh(tubeGeo3, matDarkSteel);
+      tube3.position.set(0, 0.04, -0.34);
+
+      const muzzleCollarGeo = new THREE.CylinderGeometry(0.098, 0.092, 0.11, 16);
+      muzzleCollarGeo.rotateX(Math.PI / 2);
+      const muzzleCollar3 = new THREE.Mesh(muzzleCollarGeo, matHazard);
+      muzzleCollar3.position.set(0, 0.04, -0.76);
+
+      const rearBellGeo = new THREE.CylinderGeometry(0.086, 0.105, 0.12, 16);
+      rearBellGeo.rotateX(Math.PI / 2);
+      const rearBell3 = new THREE.Mesh(rearBellGeo, matGunmetal);
+      rearBell3.position.set(0, 0.04, 0.10);
+
+      // Boczna kaseta na rakiety + celownik holograficzny na górze
+      const magBox3 = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.14, 0.28), matHazard);
+      magBox3.position.set(0.09, -0.02, -0.24);
+
+      const scopeMount3 = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.05, 0.14), matGunmetal);
+      scopeMount3.position.set(-0.04, 0.135, -0.26);
+      const scopeLens3 = new THREE.Mesh(
+        new THREE.BoxGeometry(0.032, 0.032, 0.02),
+        new THREE.MeshBasicMaterial({ color: 0xff4518 })
       );
-      this.muzzleCore.position.set(0, 0.04, -0.58);
+      scopeLens3.position.set(-0.04, 0.145, -0.20);
 
-      this.viewGroup.add(this.gunBody, this.gunBarrel, this.muzzleCore);
-      this.viewGroup.position.set(0.28, -0.26, -0.45);
+      g3.add(tube3, muzzleCollar3, rearBell3, magBox3, scopeMount3, scopeLens3);
+      this.weaponModels[3] = g3;
+
+      // =========================================================
+      // 4. RAILGUN (AKCELERATOR ELEKTROMAGNETYCZNY)
+      // =========================================================
+      const g4 = new THREE.Group();
+      const stock4 = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.15, 0.34), matDarkSteel);
+      stock4.position.set(0, -0.01, -0.02);
+
+      // Górna i dolna szyna akceleratora
+      const topRail4 = new THREE.Mesh(new THREE.BoxGeometry(0.065, 0.035, 0.66), matGunmetal);
+      topRail4.position.set(0, 0.075, -0.48);
+      const botRail4 = new THREE.Mesh(new THREE.BoxGeometry(0.075, 0.04, 0.66), matGunmetal);
+      botRail4.position.set(0, -0.025, -0.48);
+
+      // Świecący rdzeń magnetyczny pomiędzy szynami
+      this.railCoreMat = new THREE.MeshBasicMaterial({ color: 0x38d4ff });
+      const railCore4 = new THREE.Mesh(new THREE.BoxGeometry(0.024, 0.024, 0.64), this.railCoreMat);
+      railCore4.position.set(0, 0.025, -0.48);
+
+      // 3 obracające się pierścienie indukcyjne wokół lufy
+      this.railRings = [];
+      const ringGeo4 = new THREE.TorusGeometry(0.072, 0.011, 8, 18);
+      for (let i = 0; i < 3; i++) {
+        const ring = new THREE.Mesh(ringGeo4, matDarkSteel);
+        ring.position.set(0, 0.025, -0.34 - i * 0.19);
+        g4.add(ring);
+        this.railRings.push(ring);
+      }
+
+      const scope4 = new THREE.Mesh(new THREE.BoxGeometry(0.045, 0.045, 0.22), matDarkSteel);
+      scope4.position.set(0, 0.12, -0.18);
+
+      g4.add(stock4, topRail4, botRail4, railCore4, scope4);
+      this.weaponModels[4] = g4;
+
+      // =========================================================
+      // 5. DZIAŁKO PLAZMOWE (PLASMA RIFLE Z ŻEBRAMI CHŁODZĄCYMI)
+      // =========================================================
+      const g5 = new THREE.Group();
+      const cowling5 = new THREE.Mesh(new THREE.BoxGeometry(0.15, 0.16, 0.56), matGunmetal);
+      cowling5.position.set(0, 0.01, -0.24);
+
+      const shroud5 = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.13, 0.24), matDarkSteel);
+      shroud5.position.set(0, 0.015, -0.60);
+
+      const emitterGeo5 = new THREE.CylinderGeometry(0.042, 0.052, 0.14, 12);
+      emitterGeo5.rotateX(Math.PI / 2);
+      const emitter5 = new THREE.Mesh(emitterGeo5, matDarkSteel);
+      emitter5.position.set(0, 0.02, -0.73);
+
+      // Rdzeń plazmowy oraz 5 żeber chłodzących reagujących kolorem na temperaturę lufy
+      this.plasmaCoreMat = new THREE.MeshBasicMaterial({ color: 0x00f0ff });
+      const plasmaCore5 = new THREE.Mesh(new THREE.BoxGeometry(0.162, 0.045, 0.44), this.plasmaCoreMat);
+      plasmaCore5.position.set(0, 0.02, -0.26);
+
+      this.plasmaFins = [];
+      for (let i = 0; i < 5; i++) {
+        const fin = new THREE.Mesh(new THREE.BoxGeometry(0.175, 0.032, 0.035), this.plasmaCoreMat);
+        fin.position.set(0, 0.10, -0.14 - i * 0.095);
+        g5.add(fin);
+        this.plasmaFins.push(fin);
+      }
+
+      g5.add(cowling5, shroud5, emitter5, plasmaCore5);
+      this.weaponModels[5] = g5;
+
+      // Dodaj wszystkie 5 modeli do grupy widoku FPP
+      for (const slot of [1, 2, 3, 4, 5]) {
+        this.weaponModels[slot].visible = (slot === 1);
+        this.viewGroup.add(this.weaponModels[slot]);
+      }
+
+      // =========================================================
+      // ROZBŁYSK WYLOTOWY (3D MUZZLE FLASH + DYNAMICZNE ŚWIATŁO)
+      // =========================================================
+      this.muzzleFlash = new THREE.Group();
+      this.muzzleFlashMat = new THREE.MeshBasicMaterial({
+        color: 0xffaa44,
+        transparent: true,
+        opacity: 0.95
+      });
+      const spikeA = new THREE.Mesh(new THREE.OctahedronGeometry(0.11, 0), this.muzzleFlashMat);
+      spikeA.scale.set(1.6, 0.35, 0.35);
+      const spikeB = new THREE.Mesh(new THREE.OctahedronGeometry(0.11, 0), this.muzzleFlashMat);
+      spikeB.scale.set(0.35, 1.6, 0.35);
+      const spikeC = new THREE.Mesh(new THREE.OctahedronGeometry(0.08, 0), new THREE.MeshBasicMaterial({ color: 0xffffff }));
+      this.muzzleFlash.add(spikeA, spikeB, spikeC);
+      this.muzzleFlash.visible = false;
+      this.viewGroup.add(this.muzzleFlash);
+
+      this.muzzleLight = new THREE.PointLight(0xffaa44, 0, 14);
+      this.muzzleLight.position.set(0, 0.08, -0.95);
+      this.viewGroup.add(this.muzzleLight);
+
+      // Zachowaj alias dla wstecznej kompatybilności
+      this.muzzleCore = { material: this.muzzleFlashMat };
+
+      this.viewGroup.position.set(0.28, -0.26, -0.42);
       this.camera.add(this.viewGroup);
     }
 
     selectWeapon(slot) {
       const w = Quake.CONFIG.WEAPONS[slot];
       if (!w) return;
+      if (this.currentSlot !== slot) {
+        this.switchAnim = 1.0;
+      }
       this.currentSlot = slot;
-      this.muzzleCore.material.color.setHex(w.color);
-      this.gunBarrel.scale.set(
-        slot === 3 ? 1.5 : (slot === 5 ? 1.25 : 1),
-        slot === 5 ? 1.25 : 1,
-        slot === 4 ? 1.35 : 1
-      );
+      for (const k of [1, 2, 3, 4, 5]) {
+        if (this.weaponModels[k]) {
+          this.weaponModels[k].visible = (k === slot);
+        }
+      }
+      this.muzzleFlashMat.color.setHex(w.color);
+      this.muzzleLight.color.setHex(w.color);
+      const offset = this.muzzleOffsets[slot];
+      if (offset) {
+        this.muzzleFlash.position.copy(offset);
+      }
     }
 
     getCurrentAmmo() {
@@ -157,11 +562,41 @@
 
       this.ammo[this.currentSlot] -= w.ammoCost;
       this.cooldown = w.cooldown;
-      this.recoil = this.currentSlot === 5 ? 0.08 : 0.14;
+
+      // Odrzut liniowy oraz podrzut lufy dopasowane do każdej broni
+      if (this.currentSlot === 1) {
+        this.recoil = 0.18;
+        this.recoilPitch = 0.16;
+      } else if (this.currentSlot === 2) {
+        this.recoil = 0.055;
+        this.recoilPitch = 0.035;
+        this.nailSpinSpeed = 24;
+      } else if (this.currentSlot === 3) {
+        this.recoil = 0.22;
+        this.recoilPitch = 0.19;
+      } else if (this.currentSlot === 4) {
+        this.recoil = 0.20;
+        this.recoilPitch = 0.15;
+      } else {
+        this.recoil = 0.065;
+        this.recoilPitch = 0.04;
+      }
+
+      // Aktywacja rozbłysku wylotowego i światła FPP
+      const flashColor = quadActive ? 0x4da6ff : w.color;
+      this.muzzleFlashMat.color.setHex(flashColor);
+      this.muzzleLight.color.setHex(flashColor);
+      this.muzzleLight.intensity = 2.8;
+      this.muzzleFlash.visible = true;
+      this.muzzleFlash.rotation.z = Math.random() * Math.PI * 2;
+      const flashScale = (this.currentSlot === 1 || this.currentSlot === 3) ? 1.35 : 0.9;
+      this.muzzleFlash.scale.setScalar(flashScale * (0.85 + Math.random() * 0.35));
+      this.flashTimer = 0.065;
+
       this.audio.playWeapon(this.currentSlot);
 
       const mult = quadActive ? 4 : 1;
-      const muzzlePos = origin.clone().addScaledVector(forward, 0.7);
+      const muzzlePos = origin.clone().addScaledVector(forward, 0.75);
       muzzlePos.y -= 0.12;
 
       if (this.currentSlot === 5) {
@@ -170,7 +605,8 @@
           this.plasmaOverheated = true;
           this.plasmaLockTimer = w.overheatLock || 1.4;
           if (this.audio.playOverheat) this.audio.playOverheat();
-          this.particles.spawnBurst(muzzlePos, 0xff5522, 12, 4);
+          this.particles.spawnBurst(muzzlePos, 0xff5522, 14, 4.5);
+          this.particles.spawnSmoke(muzzlePos, 0xd9e8f5, 4, 1.5, 0.2);
         }
       }
 
@@ -187,6 +623,7 @@
           this.particles.spawnBeam(muzzlePos, end, w.color, 0.018, 0.12);
           rays.push(end);
         }
+        this.particles.spawnSmoke(muzzlePos, 0x8a7d72, 2, 1.2, 0.16);
         if (onNetworkShoot) {
           onNetworkShoot({
             slot: this.currentSlot,
@@ -197,9 +634,11 @@
           });
         }
       } else if (w.type === 'rail') {
+        const beamCol = quadActive ? 0x4da6ff : w.color;
         const end = this._traceAndDamage(origin, forward, w.range, w.damage * mult, targets, onHitCallback, true);
-        this.particles.spawnBeam(muzzlePos, end, quadActive ? 0x4da6ff : w.color, 0.085, 0.48);
-        this.particles.spawnBurst(end, w.color, 14, 6);
+        this.particles.spawnBeam(muzzlePos, end, beamCol, 0.09, 0.52);
+        this.particles.spawnShockwave(end, beamCol, 1.8, 0.28);
+        this.particles.spawnBurst(end, beamCol, 16, 6.5);
         if (onNetworkShoot) {
           onNetworkShoot({
             slot: this.currentSlot,
@@ -225,19 +664,74 @@
     }
 
     spawnProjectile(pos, dir, w, mult = 1, isLocal = true) {
-      const mesh = new THREE.Mesh(
-        new THREE.SphereGeometry(w.radius, 8, 8),
-        new THREE.MeshBasicMaterial({ color: w.color })
-      );
-      mesh.position.copy(pos);
-      this.scene.add(mesh);
+      const normDir = dir.clone().normalize();
+      let projObj;
+      let projLight = null;
+
+      if (w.id === 3) {
+        // Rakieta 3D z głowicą, statecznikami, płomieniem dyszy i światłem dynamicznym
+        const rocketGroup = new THREE.Group();
+        const bodyGeo = new THREE.CylinderGeometry(0.09, 0.10, 0.58, 10);
+        bodyGeo.rotateX(Math.PI / 2);
+        const bodyMesh = new THREE.Mesh(
+          bodyGeo,
+          new THREE.MeshStandardMaterial({ color: 0x3b4048, metalness: 0.75, roughness: 0.35 })
+        );
+
+        const noseGeo = new THREE.ConeGeometry(0.095, 0.22, 10);
+        noseGeo.rotateX(Math.PI / 2);
+        const noseMesh = new THREE.Mesh(
+          noseGeo,
+          new THREE.MeshBasicMaterial({ color: 0xff4518 })
+        );
+        noseMesh.position.z = 0.38;
+
+        const flameMesh = new THREE.Mesh(
+          new THREE.SphereGeometry(0.11, 8, 8),
+          new THREE.MeshBasicMaterial({ color: 0xffcc44 })
+        );
+        flameMesh.position.z = -0.34;
+
+        rocketGroup.add(bodyMesh, noseMesh, flameMesh);
+        projLight = new THREE.PointLight(0xff5511, 1.8, 12);
+        rocketGroup.add(projLight);
+        projObj = rocketGroup;
+      } else if (w.id === 5) {
+        // Kula Plazmowa z białym jądrem, błękitną aurą i światłem dynamicznym
+        const plasmaGroup = new THREE.Group();
+        const core = new THREE.Mesh(
+          new THREE.SphereGeometry(w.radius * 0.65, 10, 10),
+          new THREE.MeshBasicMaterial({ color: 0xffffff })
+        );
+        const aura = new THREE.Mesh(
+          new THREE.SphereGeometry(w.radius * 1.35, 12, 12),
+          new THREE.MeshBasicMaterial({ color: w.color, transparent: true, opacity: 0.55 })
+        );
+        plasmaGroup.add(core, aura);
+        projLight = new THREE.PointLight(w.color, 1.5, 10);
+        plasmaGroup.add(projLight);
+        projObj = plasmaGroup;
+      } else {
+        // Rozgrzany gwóźdź / pocisk kinetyczny
+        const nailGeo = new THREE.CylinderGeometry(0.035, 0.055, 0.36, 6);
+        nailGeo.rotateX(Math.PI / 2);
+        projObj = new THREE.Mesh(
+          nailGeo,
+          new THREE.MeshBasicMaterial({ color: w.color })
+        );
+      }
+
+      projObj.position.copy(pos);
+      projObj.lookAt(pos.clone().add(normDir));
+      this.scene.add(projObj);
 
       this.projectiles.push({
-        mesh,
-        vel: dir.clone().normalize().multiplyScalar(w.speed),
+        mesh: projObj,
+        vel: normDir.multiplyScalar(w.speed),
         weapon: w,
         damage: w.damage * mult,
         isLocal,
+        trailTimer: 0,
         life: 4.5
       });
     }
@@ -271,9 +765,40 @@
 
     update(dt, walkBob, targets, playerPos, playerVel, onHitCallback, onSelfSplash) {
       if (this.cooldown > 0) this.cooldown -= dt;
-      if (this.recoil > 0) this.recoil = Math.max(0, this.recoil - dt * 0.8);
+      if (this.recoil > 0) this.recoil = Math.max(0, this.recoil - dt * 0.85);
+      if (this.recoilPitch > 0) this.recoilPitch = Math.max(0, this.recoilPitch - dt * 0.9);
+      if (this.switchAnim > 0) this.switchAnim = Math.max(0, this.switchAnim - dt * 4.5);
 
-      // Chłodzenie Działka Plazmowego
+      // Zanikanie rozbłysku wylotowego i światła strzału
+      if (this.flashTimer > 0) {
+        this.flashTimer -= dt;
+        if (this.flashTimer <= 0) {
+          this.muzzleFlash.visible = false;
+        }
+      }
+      if (this.muzzleLight.intensity > 0) {
+        this.muzzleLight.intensity = Math.max(0, this.muzzleLight.intensity - dt * 28);
+      }
+
+      // Animacja obrotowych luf Gwoździarki (slot 2)
+      if (this.nailRotor && this.nailSpinSpeed > 0.05) {
+        this.nailRotor.rotation.z += this.nailSpinSpeed * dt;
+        this.nailSpinSpeed *= Math.pow(0.08, dt);
+      }
+
+      // Animacja pierścieni indukcyjnych Railguna (slot 4)
+      if (this.railRings && this.railRings.length > 0) {
+        const chargeRatio = THREE.MathUtils.clamp(1 - (this.cooldown / 1.25), 0, 1);
+        const spinRate = 1.5 + chargeRatio * 5.0;
+        this.railRings.forEach((ring, idx) => {
+          ring.rotation.z += (idx % 2 === 0 ? 1 : -1) * spinRate * dt;
+        });
+        if (this.railCoreMat) {
+          this.railCoreMat.color.setHex(0x164a66).lerp(new THREE.Color(0x38d4ff), chargeRatio);
+        }
+      }
+
+      // Chłodzenie i zmiana koloru żeber Działka Plazmowego (slot 5)
       const plasmaCfg = Quake.CONFIG.WEAPONS[5] || { coolRate: 0.36 };
       if (this.plasmaOverheated) {
         this.plasmaLockTimer -= dt;
@@ -285,20 +810,51 @@
         this.plasmaHeat = Math.max(0, this.plasmaHeat - plasmaCfg.coolRate * dt);
       }
 
-      if (this.currentSlot === 5) {
-        const c = new THREE.Color(0x00f0ff).lerp(new THREE.Color(0xff3311), this.plasmaHeat);
-        this.muzzleCore.material.color.copy(c);
+      if (this.plasmaCoreMat) {
+        const heatColor = new THREE.Color(0x00f0ff).lerp(new THREE.Color(0xff2a00), this.plasmaHeat);
+        this.plasmaCoreMat.color.copy(heatColor);
       }
 
+      // Przechył broni przy ruchu na boki (strafe tilt) i bezwładność skoku
+      let strafeRoll = 0;
+      let verticalLag = 0;
+      if (playerVel && this.camera) {
+        const yaw = this.camera.rotation.y || 0;
+        const strafeVel = playerVel.x * Math.cos(yaw) - playerVel.z * Math.sin(yaw);
+        strafeRoll = THREE.MathUtils.clamp(-strafeVel * 0.0055, -0.09, 0.09);
+        verticalLag = THREE.MathUtils.clamp(-playerVel.y * 0.003, -0.04, 0.04);
+      }
+
+      const switchDrop = Math.sin(this.switchAnim * Math.PI * 0.5) * 0.16;
+
       this.viewGroup.position.set(
-        0.28 + Math.cos(walkBob * 0.5) * 0.015,
-        -0.26 + Math.abs(Math.sin(walkBob)) * 0.015,
-        -0.45 + this.recoil
+        0.28 + Math.cos(walkBob * 0.5) * 0.016,
+        -0.26 + Math.abs(Math.sin(walkBob)) * 0.016 + verticalLag - switchDrop,
+        -0.42 + this.recoil
+      );
+      this.viewGroup.rotation.set(
+        this.recoilPitch - switchDrop * 1.8,
+        Math.cos(walkBob * 0.5) * 0.015,
+        strafeRoll
       );
 
+      // Aktualizacja pocisków i smug
       for (let i = this.projectiles.length - 1; i >= 0; i--) {
         const p = this.projectiles[i];
         p.life -= dt;
+        p.trailTimer -= dt;
+
+        if (p.trailTimer <= 0) {
+          if (p.weapon.id === 3) {
+            p.trailTimer = 0.025;
+            this.particles.spawnSmoke(p.mesh.position, 0x5c534e, 1, 0.7, 0.18);
+            this.particles.spawnBurst(p.mesh.position, 0xff8822, 1, 1.8);
+          } else if (p.weapon.id === 5) {
+            p.trailTimer = 0.03;
+            this.particles.spawnBurst(p.mesh.position, p.weapon.color, 1, 1.4);
+          }
+        }
+
         const stepVec = p.vel.clone().multiplyScalar(dt);
         const nextPos = p.mesh.position.clone().add(stepVec);
 
@@ -327,7 +883,7 @@
         if (exploded) {
           if (p.weapon.splash > 0) {
             this.audio.playExplosion();
-            this.particles.spawnBurst(nextPos, p.weapon.color || 0xff5511, 20, 10);
+            this.particles.spawnExplosion(nextPos, p.weapon.color || 0xff5511, p.weapon.splash);
 
             if (p.isLocal) {
               for (const t of targets) {
@@ -349,7 +905,7 @@
               }
             }
           } else {
-            this.particles.spawnBurst(nextPos, p.weapon.color, 6, 4);
+            this.particles.spawnBurst(nextPos, p.weapon.color, 7, 4.5);
             if (p.isLocal && hitTarget && onHitCallback) {
               onHitCallback(hitTarget, p.damage, nextPos);
             }
