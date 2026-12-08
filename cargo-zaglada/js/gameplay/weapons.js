@@ -8,14 +8,64 @@
       this.beams = [];
       this.shockwaves = [];
       this.fireballs = [];
-      this.flashLights = [];
+
+      // Współdzielone geometrie (zero alokacji podczas strzelania i wybuchów)
+      this.geoBurst = new THREE.BoxGeometry(0.13, 0.13, 0.13);
+      this.geoSmoke = new THREE.DodecahedronGeometry(0.24, 0);
+      this.geoRing = new THREE.RingGeometry(0.35, 0.75, 20);
+      this.geoSphereInner = new THREE.SphereGeometry(0.45, 10, 8);
+      this.geoSphereOuter = new THREE.SphereGeometry(0.75, 12, 10);
+      this.geoBeam = new THREE.CylinderGeometry(1, 1, 1, 8);
+      this.geoBeam.rotateX(Math.PI / 2);
+
+      // Pula stałych świateł dynamicznych w scenie (zapobiega rekompilacji shaderów WebGL!)
+      this.lightPool = [];
+      for (let i = 0; i < 4; i++) {
+        const light = new THREE.PointLight(0xff6622, 0, 18);
+        this.scene.add(light);
+        this.lightPool.push({
+          light,
+          maxIntensity: 0,
+          life: 0,
+          maxLife: 0.25
+        });
+      }
+      this._lightCursor = 0;
+
+      // Pamięć podręczna materiałów dla iskier
+      this._burstMats = new Map();
+    }
+
+    _getBurstMat(color) {
+      let mat = this._burstMats.get(color);
+      if (!mat) {
+        mat = new THREE.MeshBasicMaterial({ color });
+        this._burstMats.set(color, mat);
+      }
+      return mat;
+    }
+
+    _triggerFlashLight(pos, color, intensity = 3.5, distance = 16, duration = 0.25) {
+      const slot = this.lightPool[this._lightCursor];
+      this._lightCursor = (this._lightCursor + 1) % this.lightPool.length;
+      slot.light.position.copy(pos);
+      slot.light.color.setHex(color);
+      slot.light.distance = distance;
+      slot.light.intensity = intensity;
+      slot.maxIntensity = intensity;
+      slot.life = duration;
+      slot.maxLife = duration;
     }
 
     spawnBurst(pos, color, count = 10, speed = 7) {
-      const geo = new THREE.BoxGeometry(0.13, 0.13, 0.13);
-      const mat = new THREE.MeshBasicMaterial({ color });
+      const mat = this._getBurstMat(color);
       for (let i = 0; i < count; i++) {
-        const m = new THREE.Mesh(geo, mat);
+        if (this.particles.length >= 180) {
+          const oldest = this.particles.shift();
+          this.scene.remove(oldest.mesh);
+          if (oldest.ownMat && oldest.mesh.material) oldest.mesh.material.dispose();
+        }
+        const m = new THREE.Mesh(this.geoBurst, mat);
         m.position.copy(pos);
         const vel = new THREE.Vector3(
           (Math.random() - 0.5) * speed * 2,
@@ -26,25 +76,32 @@
         this.scene.add(m);
         this.particles.push({
           mesh: m,
+          ownMat: false,
           vel,
           gravity: 18,
           drag: 0.98,
           scaleEnd: 0.2,
-          life: 0.42 + Math.random() * 0.28,
-          maxLife: 0.7
+          life: 0.38 + Math.random() * 0.24,
+          maxLife: 0.62
         });
       }
     }
 
     spawnSmoke(pos, color = 0x443c38, count = 3, speed = 1.6, size = 0.26) {
-      const geo = new THREE.DodecahedronGeometry(size, 0);
+      const baseScale = size / 0.24;
       for (let i = 0; i < count; i++) {
+        if (this.particles.length >= 180) {
+          const oldest = this.particles.shift();
+          this.scene.remove(oldest.mesh);
+          if (oldest.ownMat && oldest.mesh.material) oldest.mesh.material.dispose();
+        }
         const mat = new THREE.MeshBasicMaterial({
           color,
           transparent: true,
-          opacity: 0.45
+          opacity: 0.42
         });
-        const m = new THREE.Mesh(geo, mat);
+        const m = new THREE.Mesh(this.geoSmoke, mat);
+        m.scale.setScalar(baseScale);
         m.position.copy(pos).add(new THREE.Vector3(
           (Math.random() - 0.5) * 0.25,
           (Math.random() - 0.5) * 0.25,
@@ -56,28 +113,34 @@
           (Math.random() - 0.5) * speed
         );
         this.scene.add(m);
-        const life = 0.45 + Math.random() * 0.35;
+        const life = 0.42 + Math.random() * 0.3;
         this.particles.push({
           mesh: m,
+          ownMat: true,
           vel,
-          gravity: -1.8, // Dym unosi się lekko ku górze
+          gravity: -1.8,
           drag: 0.95,
-          scaleEnd: 2.2,
+          baseScale,
+          scaleEnd: 2.1,
           life,
           maxLife: life
         });
       }
     }
 
-    spawnShockwave(pos, color = 0xff6622, maxRadius = 5.0, duration = 0.36) {
-      const geo = new THREE.RingGeometry(0.35, 0.75, 24);
+    spawnShockwave(pos, color = 0xff6622, maxRadius = 5.0, duration = 0.32) {
+      if (this.shockwaves.length >= 14) {
+        const oldest = this.shockwaves.shift();
+        this.scene.remove(oldest.mesh);
+        oldest.mesh.material.dispose();
+      }
       const mat = new THREE.MeshBasicMaterial({
         color,
         side: THREE.DoubleSide,
         transparent: true,
-        opacity: 0.85
+        opacity: 0.8
       });
-      const ring = new THREE.Mesh(geo, mat);
+      const ring = new THREE.Mesh(this.geoRing, mat);
       ring.position.copy(pos);
       ring.rotation.x = -Math.PI / 2 + (Math.random() - 0.5) * 0.35;
       ring.rotation.y = (Math.random() - 0.5) * 0.35;
@@ -92,15 +155,32 @@
     }
 
     spawnExplosion(pos, color = 0xff5511, radius = 5.0) {
+      const isCompact = radius <= 2.2;
       const scale = Math.max(0.45, radius / 5.0);
 
-      // 1. Wewnętrzny rozbłysk białego żaru + zewnętrzna kula ognia/plazmy
+      // Kompaktowy wybuch (np. Plazma) bez ciężkich kul ognia i dymu przy szybkostrzelności
+      if (isCompact) {
+        this.spawnShockwave(pos, color, 1.85, 0.22);
+        this.spawnBurst(pos, color, 7, 6.5);
+        this._triggerFlashLight(pos, color, 2.2, 11, 0.14);
+        return;
+      }
+
+      if (this.fireballs.length >= 8) {
+        const oldest = this.fireballs.shift();
+        this.scene.remove(oldest.inner);
+        this.scene.remove(oldest.outer);
+        oldest.inner.material.dispose();
+        oldest.outer.material.dispose();
+      }
+
       const innerMat = new THREE.MeshBasicMaterial({
         color: 0xffffff,
         transparent: true,
         opacity: 0.95
       });
-      const inner = new THREE.Mesh(new THREE.SphereGeometry(0.45 * scale, 12, 10), innerMat);
+      const inner = new THREE.Mesh(this.geoSphereInner, innerMat);
+      inner.scale.setScalar(scale);
       inner.position.copy(pos);
       this.scene.add(inner);
 
@@ -109,62 +189,54 @@
         transparent: true,
         opacity: 0.78
       });
-      const outer = new THREE.Mesh(new THREE.SphereGeometry(0.75 * scale, 14, 12), outerMat);
+      const outer = new THREE.Mesh(this.geoSphereOuter, outerMat);
+      outer.scale.setScalar(scale);
       outer.position.copy(pos);
       this.scene.add(outer);
 
-      const dur = 0.26 + 0.1 * scale;
+      const dur = 0.28 + 0.08 * scale;
       this.fireballs.push({
         inner,
         outer,
-        targetScale: 3.4 * scale,
+        baseScale: scale,
+        targetScale: 3.3 * scale,
         life: dur,
         maxLife: dur
       });
 
-      // 2. Pierścień fali uderzeniowej
       this.spawnShockwave(pos, color, Math.max(2.0, radius * 0.95), 0.34);
-
-      // 3. Dynamiczne światło wybuchu oświetlające ściany
-      const light = new THREE.PointLight(color, 4.5 * scale, 18 * scale);
-      light.position.copy(pos);
-      this.scene.add(light);
-      this.flashLights.push({
-        light,
-        maxIntensity: 4.5 * scale,
-        life: 0.32,
-        maxLife: 0.32
-      });
-
-      // 4. Iskry oraz chmura dymu
-      this.spawnBurst(pos, color, Math.round(22 * scale), 11 * scale);
-      if (radius > 2.5) {
-        this.spawnSmoke(pos, 0x2c2420, 5, 2.4, 0.35);
-      }
+      this._triggerFlashLight(pos, color, 4.5 * scale, 18 * scale, 0.3);
+      this.spawnBurst(pos, color, Math.round(18 * scale), 10.5 * scale);
+      this.spawnSmoke(pos, 0x2c2420, 4, 2.2, 0.34);
     }
 
     spawnBeam(start, end, color, thickness = 0.06, duration = 0.28) {
       const dist = start.distanceTo(end);
       if (dist < 0.1) return;
-      const geo = new THREE.CylinderGeometry(thickness, thickness, dist, 8);
-      geo.rotateX(Math.PI / 2);
+
+      if (this.beams.length >= 24) {
+        const oldest = this.beams.shift();
+        this.scene.remove(oldest.mesh);
+        oldest.mesh.material.dispose();
+      }
+
       const mat = new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.92 });
-      const mesh = new THREE.Mesh(geo, mat);
+      const mesh = new THREE.Mesh(this.geoBeam, mat);
+      mesh.scale.set(thickness, thickness, dist);
       mesh.position.copy(start).lerp(end, 0.5);
       mesh.lookAt(end);
       this.scene.add(mesh);
-      this.beams.push({ mesh, life: duration, maxLife: duration });
+      this.beams.push({ mesh, thickness, dist, life: duration, maxLife: duration });
 
-      // Dla grubych wiązek (Railgun) dodaj biały rdzeń wewnętrzny
       if (thickness >= 0.06) {
-        const coreGeo = new THREE.CylinderGeometry(thickness * 0.38, thickness * 0.38, dist, 6);
-        coreGeo.rotateX(Math.PI / 2);
         const coreMat = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.95 });
-        const coreMesh = new THREE.Mesh(coreGeo, coreMat);
+        const coreMesh = new THREE.Mesh(this.geoBeam, coreMat);
+        const coreT = thickness * 0.38;
+        coreMesh.scale.set(coreT, coreT, dist);
         coreMesh.position.copy(start).lerp(end, 0.5);
         coreMesh.lookAt(end);
         this.scene.add(coreMesh);
-        this.beams.push({ mesh: coreMesh, life: duration * 0.85, maxLife: duration * 0.85 });
+        this.beams.push({ mesh: coreMesh, thickness: coreT, dist, life: duration * 0.85, maxLife: duration * 0.85 });
       }
     }
 
@@ -181,16 +253,17 @@
         p.mesh.rotation.y += dt * 5;
 
         const ratio = Math.max(0, p.life / (p.maxLife || 0.6));
-        if (p.mesh.material && p.mesh.material.transparent) {
-          p.mesh.material.opacity = ratio * 0.55;
+        if (p.ownMat && p.mesh.material) {
+          p.mesh.material.opacity = ratio * 0.45;
         }
         if (p.scaleEnd) {
-          const s = THREE.MathUtils.lerp(p.scaleEnd, 1.0, ratio);
+          const s = (p.baseScale || 1.0) * THREE.MathUtils.lerp(p.scaleEnd, 1.0, ratio);
           p.mesh.scale.setScalar(s);
         }
 
         if (p.life <= 0) {
           this.scene.remove(p.mesh);
+          if (p.ownMat && p.mesh.material) p.mesh.material.dispose();
           this.particles.splice(i, 1);
         }
       }
@@ -200,9 +273,10 @@
         b.life -= dt;
         const ratio = Math.max(0, b.life / b.maxLife);
         b.mesh.material.opacity = ratio;
-        b.mesh.scale.set(ratio, ratio, 1);
+        b.mesh.scale.set(b.thickness * ratio, b.thickness * ratio, b.dist);
         if (b.life <= 0) {
           this.scene.remove(b.mesh);
+          b.mesh.material.dispose();
           this.beams.splice(i, 1);
         }
       }
@@ -213,9 +287,10 @@
         const progress = 1 - Math.max(0, sw.life / sw.maxLife);
         const s = 1 + progress * sw.maxRadius * 1.4;
         sw.mesh.scale.setScalar(s);
-        sw.mesh.material.opacity = (1 - progress) * 0.85;
+        sw.mesh.material.opacity = (1 - progress) * 0.8;
         if (sw.life <= 0) {
           this.scene.remove(sw.mesh);
+          sw.mesh.material.dispose();
           this.shockwaves.splice(i, 1);
         }
       }
@@ -225,28 +300,29 @@
         fb.life -= dt;
         const progress = 1 - Math.max(0, fb.life / fb.maxLife);
         const ease = 1 - Math.pow(1 - progress, 3);
-        const s = 0.5 + ease * fb.targetScale;
+        const s = fb.baseScale * 0.5 + ease * fb.targetScale;
 
         fb.inner.scale.setScalar(s * 0.72);
         fb.outer.scale.setScalar(s);
-        fb.inner.material.opacity = Math.max(0, (1 - progress * 1.35));
+        fb.inner.material.opacity = Math.max(0, 1 - progress * 1.35);
         fb.outer.material.opacity = Math.max(0, (1 - progress) * 0.78);
 
         if (fb.life <= 0) {
           this.scene.remove(fb.inner);
           this.scene.remove(fb.outer);
+          fb.inner.material.dispose();
+          fb.outer.material.dispose();
           this.fireballs.splice(i, 1);
         }
       }
 
-      for (let i = this.flashLights.length - 1; i >= 0; i--) {
-        const fl = this.flashLights[i];
-        fl.life -= dt;
-        const ratio = Math.max(0, fl.life / fl.maxLife);
-        fl.light.intensity = fl.maxIntensity * ratio * ratio;
-        if (fl.life <= 0) {
-          this.scene.remove(fl.light);
-          this.flashLights.splice(i, 1);
+      for (const fl of this.lightPool) {
+        if (fl.life > 0) {
+          fl.life -= dt;
+          const ratio = Math.max(0, fl.life / fl.maxLife);
+          fl.light.intensity = fl.maxIntensity * ratio * ratio;
+        } else if (fl.light.intensity > 0) {
+          fl.light.intensity = 0;
         }
       }
     }
@@ -271,6 +347,29 @@
       this.plasmaHeat = 0;
       this.plasmaOverheated = false;
       this.plasmaLockTimer = 0;
+
+      // Współdzielone geometrie i materiały dla pocisków (zero narzutu przy szybkostrzelności!)
+      const rocketBodyGeo = new THREE.CylinderGeometry(0.09, 0.10, 0.58, 10);
+      rocketBodyGeo.rotateX(Math.PI / 2);
+      const rocketNoseGeo = new THREE.ConeGeometry(0.095, 0.22, 10);
+      rocketNoseGeo.rotateX(Math.PI / 2);
+      const nailGeo = new THREE.CylinderGeometry(0.035, 0.055, 0.36, 6);
+      nailGeo.rotateX(Math.PI / 2);
+
+      this.projAssets = {
+        rocketBodyGeo,
+        rocketNoseGeo,
+        rocketFlameGeo: new THREE.SphereGeometry(0.11, 8, 8),
+        rocketBodyMat: new THREE.MeshStandardMaterial({ color: 0x3b4048, metalness: 0.75, roughness: 0.35 }),
+        rocketNoseMat: new THREE.MeshBasicMaterial({ color: 0xff4518 }),
+        rocketFlameMat: new THREE.MeshBasicMaterial({ color: 0xffcc44 }),
+        plasmaCoreGeo: new THREE.SphereGeometry(0.11, 8, 8),
+        plasmaAuraGeo: new THREE.SphereGeometry(0.22, 10, 10),
+        plasmaCoreMat: new THREE.MeshBasicMaterial({ color: 0xffffff }),
+        plasmaAuraMat: new THREE.MeshBasicMaterial({ color: 0x00f0ff, transparent: true, opacity: 0.55 }),
+        nailGeo,
+        nailMat: new THREE.MeshBasicMaterial({ color: 0xffcc55 })
+      };
 
       const W = Quake.CONFIG.WEAPONS;
       this.ammo = {
@@ -311,16 +410,13 @@
     _buildViewModel() {
       this.viewGroup = new THREE.Group();
 
-      // Wspólne materiały PBR dla wszystkich 5 modeli broni
       const matDarkSteel = new THREE.MeshStandardMaterial({ color: 0x252830, metalness: 0.82, roughness: 0.28 });
       const matGunmetal = new THREE.MeshStandardMaterial({ color: 0x454b56, metalness: 0.74, roughness: 0.36 });
       const matBrass = new THREE.MeshStandardMaterial({ color: 0xc28438, metalness: 0.80, roughness: 0.30 });
       const matWood = new THREE.MeshStandardMaterial({ color: 0x5c321c, metalness: 0.08, roughness: 0.75 });
       const matHazard = new THREE.MeshStandardMaterial({ color: 0xd9681e, metalness: 0.35, roughness: 0.45 });
 
-      // =========================================================
-      // 1. STRZELBA DWULUFOWA (COMBAT SHOTGUN)
-      // =========================================================
+      // 1. STRZELBA DWULUFOWA
       const g1 = new THREE.Group();
       const stock1 = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.14, 0.34), matWood);
       stock1.position.set(0, -0.04, 0.12);
@@ -348,9 +444,7 @@
       g1.add(stock1, receiver1, breach1, barrelL, barrelR, pump1, sight1);
       this.weaponModels[1] = g1;
 
-      // =========================================================
-      // 2. GWOŹDZIARKA ROTACYJNA (4-BARREL NAILGUN)
-      // =========================================================
+      // 2. GWOŹDZIARKA ROTACYJNA
       const g2 = new THREE.Group();
       const body2 = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.17, 0.38), matDarkSteel);
       body2.position.set(0, 0.0, -0.08);
@@ -358,13 +452,11 @@
       const handle2 = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.05, 0.28), matGunmetal);
       handle2.position.set(0, 0.115, -0.08);
 
-      // Bęben z zapasem gwoździ po lewej stronie
       const drumGeo2 = new THREE.CylinderGeometry(0.085, 0.085, 0.11, 14);
       drumGeo2.rotateZ(Math.PI / 2);
       const drum2 = new THREE.Mesh(drumGeo2, matBrass);
       drum2.position.set(-0.11, -0.02, -0.12);
 
-      // Obrotowy zespół 4 luf
       this.nailRotor = new THREE.Group();
       this.nailRotor.position.set(0, 0.02, -0.48);
       const subBarrelGeo = new THREE.CylinderGeometry(0.016, 0.018, 0.56, 8);
@@ -386,9 +478,7 @@
       g2.add(body2, handle2, drum2, this.nailRotor);
       this.weaponModels[2] = g2;
 
-      // =========================================================
-      // 3. RAKIETNICA (HEAVY ROCKET LAUNCHER)
-      // =========================================================
+      // 3. RAKIETNICA
       const g3 = new THREE.Group();
       const tubeGeo3 = new THREE.CylinderGeometry(0.082, 0.086, 0.84, 16);
       tubeGeo3.rotateX(Math.PI / 2);
@@ -405,7 +495,6 @@
       const rearBell3 = new THREE.Mesh(rearBellGeo, matGunmetal);
       rearBell3.position.set(0, 0.04, 0.10);
 
-      // Boczna kaseta na rakiety + celownik holograficzny na górze
       const magBox3 = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.14, 0.28), matHazard);
       magBox3.position.set(0.09, -0.02, -0.24);
 
@@ -420,25 +509,20 @@
       g3.add(tube3, muzzleCollar3, rearBell3, magBox3, scopeMount3, scopeLens3);
       this.weaponModels[3] = g3;
 
-      // =========================================================
-      // 4. RAILGUN (AKCELERATOR ELEKTROMAGNETYCZNY)
-      // =========================================================
+      // 4. RAILGUN
       const g4 = new THREE.Group();
       const stock4 = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.15, 0.34), matDarkSteel);
       stock4.position.set(0, -0.01, -0.02);
 
-      // Górna i dolna szyna akceleratora
       const topRail4 = new THREE.Mesh(new THREE.BoxGeometry(0.065, 0.035, 0.66), matGunmetal);
       topRail4.position.set(0, 0.075, -0.48);
       const botRail4 = new THREE.Mesh(new THREE.BoxGeometry(0.075, 0.04, 0.66), matGunmetal);
       botRail4.position.set(0, -0.025, -0.48);
 
-      // Świecący rdzeń magnetyczny pomiędzy szynami
       this.railCoreMat = new THREE.MeshBasicMaterial({ color: 0x38d4ff });
       const railCore4 = new THREE.Mesh(new THREE.BoxGeometry(0.024, 0.024, 0.64), this.railCoreMat);
       railCore4.position.set(0, 0.025, -0.48);
 
-      // 3 obracające się pierścienie indukcyjne wokół lufy
       this.railRings = [];
       const ringGeo4 = new THREE.TorusGeometry(0.072, 0.011, 8, 18);
       for (let i = 0; i < 3; i++) {
@@ -454,9 +538,7 @@
       g4.add(stock4, topRail4, botRail4, railCore4, scope4);
       this.weaponModels[4] = g4;
 
-      // =========================================================
-      // 5. DZIAŁKO PLAZMOWE (PLASMA RIFLE Z ŻEBRAMI CHŁODZĄCYMI)
-      // =========================================================
+      // 5. DZIAŁKO PLAZMOWE
       const g5 = new THREE.Group();
       const cowling5 = new THREE.Mesh(new THREE.BoxGeometry(0.15, 0.16, 0.56), matGunmetal);
       cowling5.position.set(0, 0.01, -0.24);
@@ -469,7 +551,6 @@
       const emitter5 = new THREE.Mesh(emitterGeo5, matDarkSteel);
       emitter5.position.set(0, 0.02, -0.73);
 
-      // Rdzeń plazmowy oraz 5 żeber chłodzących reagujących kolorem na temperaturę lufy
       this.plasmaCoreMat = new THREE.MeshBasicMaterial({ color: 0x00f0ff });
       const plasmaCore5 = new THREE.Mesh(new THREE.BoxGeometry(0.162, 0.045, 0.44), this.plasmaCoreMat);
       plasmaCore5.position.set(0, 0.02, -0.26);
@@ -485,15 +566,12 @@
       g5.add(cowling5, shroud5, emitter5, plasmaCore5);
       this.weaponModels[5] = g5;
 
-      // Dodaj wszystkie 5 modeli do grupy widoku FPP
       for (const slot of [1, 2, 3, 4, 5]) {
         this.weaponModels[slot].visible = (slot === 1);
         this.viewGroup.add(this.weaponModels[slot]);
       }
 
-      // =========================================================
-      // ROZBŁYSK WYLOTOWY (3D MUZZLE FLASH + DYNAMICZNE ŚWIATŁO)
-      // =========================================================
+      // Rozbłysk wylotowy FPP + jedno stałe światło broni (zero zmian liczby świateł w scenie!)
       this.muzzleFlash = new THREE.Group();
       this.muzzleFlashMat = new THREE.MeshBasicMaterial({
         color: 0xffaa44,
@@ -513,7 +591,6 @@
       this.muzzleLight.position.set(0, 0.08, -0.95);
       this.viewGroup.add(this.muzzleLight);
 
-      // Zachowaj alias dla wstecznej kompatybilności
       this.muzzleCore = { material: this.muzzleFlashMat };
 
       this.viewGroup.position.set(0.28, -0.26, -0.42);
@@ -563,7 +640,6 @@
       this.ammo[this.currentSlot] -= w.ammoCost;
       this.cooldown = w.cooldown;
 
-      // Odrzut liniowy oraz podrzut lufy dopasowane do każdej broni
       if (this.currentSlot === 1) {
         this.recoil = 0.18;
         this.recoilPitch = 0.16;
@@ -582,11 +658,10 @@
         this.recoilPitch = 0.04;
       }
 
-      // Aktywacja rozbłysku wylotowego i światła FPP
       const flashColor = quadActive ? 0x4da6ff : w.color;
       this.muzzleFlashMat.color.setHex(flashColor);
       this.muzzleLight.color.setHex(flashColor);
-      this.muzzleLight.intensity = 2.8;
+      this.muzzleLight.intensity = 2.6;
       this.muzzleFlash.visible = true;
       this.muzzleFlash.rotation.z = Math.random() * Math.PI * 2;
       const flashScale = (this.currentSlot === 1 || this.currentSlot === 3) ? 1.35 : 0.9;
@@ -605,8 +680,8 @@
           this.plasmaOverheated = true;
           this.plasmaLockTimer = w.overheatLock || 1.4;
           if (this.audio.playOverheat) this.audio.playOverheat();
-          this.particles.spawnBurst(muzzlePos, 0xff5522, 14, 4.5);
-          this.particles.spawnSmoke(muzzlePos, 0xd9e8f5, 4, 1.5, 0.2);
+          this.particles.spawnBurst(muzzlePos, 0xff5522, 12, 4.5);
+          this.particles.spawnSmoke(muzzlePos, 0xd9e8f5, 3, 1.5, 0.2);
         }
       }
 
@@ -666,59 +741,24 @@
     spawnProjectile(pos, dir, w, mult = 1, isLocal = true) {
       const normDir = dir.clone().normalize();
       let projObj;
-      let projLight = null;
 
       if (w.id === 3) {
-        // Rakieta 3D z głowicą, statecznikami, płomieniem dyszy i światłem dynamicznym
         const rocketGroup = new THREE.Group();
-        const bodyGeo = new THREE.CylinderGeometry(0.09, 0.10, 0.58, 10);
-        bodyGeo.rotateX(Math.PI / 2);
-        const bodyMesh = new THREE.Mesh(
-          bodyGeo,
-          new THREE.MeshStandardMaterial({ color: 0x3b4048, metalness: 0.75, roughness: 0.35 })
-        );
-
-        const noseGeo = new THREE.ConeGeometry(0.095, 0.22, 10);
-        noseGeo.rotateX(Math.PI / 2);
-        const noseMesh = new THREE.Mesh(
-          noseGeo,
-          new THREE.MeshBasicMaterial({ color: 0xff4518 })
-        );
+        const bodyMesh = new THREE.Mesh(this.projAssets.rocketBodyGeo, this.projAssets.rocketBodyMat);
+        const noseMesh = new THREE.Mesh(this.projAssets.rocketNoseGeo, this.projAssets.rocketNoseMat);
         noseMesh.position.z = 0.38;
-
-        const flameMesh = new THREE.Mesh(
-          new THREE.SphereGeometry(0.11, 8, 8),
-          new THREE.MeshBasicMaterial({ color: 0xffcc44 })
-        );
+        const flameMesh = new THREE.Mesh(this.projAssets.rocketFlameGeo, this.projAssets.rocketFlameMat);
         flameMesh.position.z = -0.34;
-
         rocketGroup.add(bodyMesh, noseMesh, flameMesh);
-        projLight = new THREE.PointLight(0xff5511, 1.8, 12);
-        rocketGroup.add(projLight);
         projObj = rocketGroup;
       } else if (w.id === 5) {
-        // Kula Plazmowa z białym jądrem, błękitną aurą i światłem dynamicznym
         const plasmaGroup = new THREE.Group();
-        const core = new THREE.Mesh(
-          new THREE.SphereGeometry(w.radius * 0.65, 10, 10),
-          new THREE.MeshBasicMaterial({ color: 0xffffff })
-        );
-        const aura = new THREE.Mesh(
-          new THREE.SphereGeometry(w.radius * 1.35, 12, 12),
-          new THREE.MeshBasicMaterial({ color: w.color, transparent: true, opacity: 0.55 })
-        );
+        const core = new THREE.Mesh(this.projAssets.plasmaCoreGeo, this.projAssets.plasmaCoreMat);
+        const aura = new THREE.Mesh(this.projAssets.plasmaAuraGeo, this.projAssets.plasmaAuraMat);
         plasmaGroup.add(core, aura);
-        projLight = new THREE.PointLight(w.color, 1.5, 10);
-        plasmaGroup.add(projLight);
         projObj = plasmaGroup;
       } else {
-        // Rozgrzany gwóźdź / pocisk kinetyczny
-        const nailGeo = new THREE.CylinderGeometry(0.035, 0.055, 0.36, 6);
-        nailGeo.rotateX(Math.PI / 2);
-        projObj = new THREE.Mesh(
-          nailGeo,
-          new THREE.MeshBasicMaterial({ color: w.color })
-        );
+        projObj = new THREE.Mesh(this.projAssets.nailGeo, this.projAssets.nailMat);
       }
 
       projObj.position.copy(pos);
@@ -769,7 +809,6 @@
       if (this.recoilPitch > 0) this.recoilPitch = Math.max(0, this.recoilPitch - dt * 0.9);
       if (this.switchAnim > 0) this.switchAnim = Math.max(0, this.switchAnim - dt * 4.5);
 
-      // Zanikanie rozbłysku wylotowego i światła strzału
       if (this.flashTimer > 0) {
         this.flashTimer -= dt;
         if (this.flashTimer <= 0) {
@@ -780,13 +819,11 @@
         this.muzzleLight.intensity = Math.max(0, this.muzzleLight.intensity - dt * 28);
       }
 
-      // Animacja obrotowych luf Gwoździarki (slot 2)
       if (this.nailRotor && this.nailSpinSpeed > 0.05) {
         this.nailRotor.rotation.z += this.nailSpinSpeed * dt;
         this.nailSpinSpeed *= Math.pow(0.08, dt);
       }
 
-      // Animacja pierścieni indukcyjnych Railguna (slot 4)
       if (this.railRings && this.railRings.length > 0) {
         const chargeRatio = THREE.MathUtils.clamp(1 - (this.cooldown / 1.25), 0, 1);
         const spinRate = 1.5 + chargeRatio * 5.0;
@@ -798,7 +835,6 @@
         }
       }
 
-      // Chłodzenie i zmiana koloru żeber Działka Plazmowego (slot 5)
       const plasmaCfg = Quake.CONFIG.WEAPONS[5] || { coolRate: 0.36 };
       if (this.plasmaOverheated) {
         this.plasmaLockTimer -= dt;
@@ -815,7 +851,6 @@
         this.plasmaCoreMat.color.copy(heatColor);
       }
 
-      // Przechył broni przy ruchu na boki (strafe tilt) i bezwładność skoku
       let strafeRoll = 0;
       let verticalLag = 0;
       if (playerVel && this.camera) {
@@ -838,7 +873,6 @@
         strafeRoll
       );
 
-      // Aktualizacja pocisków i smug
       for (let i = this.projectiles.length - 1; i >= 0; i--) {
         const p = this.projectiles[i];
         p.life -= dt;
@@ -846,12 +880,12 @@
 
         if (p.trailTimer <= 0) {
           if (p.weapon.id === 3) {
-            p.trailTimer = 0.025;
+            p.trailTimer = 0.035;
             this.particles.spawnSmoke(p.mesh.position, 0x5c534e, 1, 0.7, 0.18);
             this.particles.spawnBurst(p.mesh.position, 0xff8822, 1, 1.8);
           } else if (p.weapon.id === 5) {
-            p.trailTimer = 0.03;
-            this.particles.spawnBurst(p.mesh.position, p.weapon.color, 1, 1.4);
+            p.trailTimer = 0.06;
+            this.particles.spawnBurst(p.mesh.position, p.weapon.color, 1, 1.2);
           }
         }
 
