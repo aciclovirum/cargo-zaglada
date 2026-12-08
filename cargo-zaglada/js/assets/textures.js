@@ -18,15 +18,12 @@
       return n - Math.floor(n);
     }
 
-    _wrapTexture(canvas, rx = 1, ry = 1, isColor = true) {
+    _wrapTexture(canvas, rx = 1, ry = 1) {
       const tex = new THREE.CanvasTexture(canvas);
       tex.wrapS = THREE.RepeatWrapping;
       tex.wrapT = THREE.RepeatWrapping;
       tex.repeat.set(rx, ry);
       tex.anisotropy = 4;
-      if (isColor && THREE.sRGBEncoding) {
-        tex.encoding = THREE.sRGBEncoding;
-      }
       tex.needsUpdate = true;
       return tex;
     }
@@ -49,14 +46,14 @@
       const ctxR = cRgh.getContext('2d');
       const ctxM = cMet.getContext('2d');
 
-      // Głębokie fugi zaprawy (ciemne w albedo, niskie w bump, bardzo matowe w roughness)
-      ctxA.fillStyle = '#1d1613';
+      // Fugi zaprawy
+      ctxA.fillStyle = '#2b211c';
       ctxA.fillRect(0, 0, size, size);
-      ctxB.fillStyle = '#181818';
+      ctxB.fillStyle = '#202020';
       ctxB.fillRect(0, 0, size, size);
-      ctxR.fillStyle = '#f2f2f2';
+      ctxR.fillStyle = '#e6e6e6';
       ctxR.fillRect(0, 0, size, size);
-      ctxM.fillStyle = '#050505';
+      ctxM.fillStyle = '#080808';
       ctxM.fillRect(0, 0, size, size);
 
       const rows = 4;
@@ -75,66 +72,64 @@
           const bh = rowH - pad * 2;
           const rnd = this._hash(c + 10, r + 20, 3);
 
-          // Bazowy odcień kamienia (ciepły bazalt / piaskowiec forteczny)
-          const shade = Math.round(68 + rnd * 26);
-          const red = shade + 14;
-          const green = shade + 4;
+          // Wyraźny, czytelny odcień kamienia fortecznego
+          const shade = Math.round(98 + rnd * 32);
+          const red = shade + 18;
+          const green = shade + 6;
           const blue = shade - 4;
           ctxA.fillStyle = `rgb(${red},${green},${blue})`;
           ctxA.fillRect(bx + pad, by + pad, bw, bh);
 
-          // Wysokość bloku (Bump) i umiarkowana chropowatość (Roughness)
           const bumpVal = Math.round(165 + rnd * 45);
           ctxB.fillStyle = `rgb(${bumpVal},${bumpVal},${bumpVal})`;
           ctxB.fillRect(bx + pad, by + pad, bw, bh);
 
-          const roughVal = Math.round(175 + (1 - rnd) * 45);
+          const roughVal = Math.round(155 + (1 - rnd) * 45);
           ctxR.fillStyle = `rgb(${roughVal},${roughVal},${roughVal})`;
           ctxR.fillRect(bx + pad, by + pad, bw, bh);
 
-          // Śladowa domieszka minerałów (Metalness ~ 0.08 - 0.16)
-          const metVal = Math.round(18 + rnd * 22);
+          // Niska metaliczność (ok. 0.06 - 0.12), aby zachować pełne oświetlenie rozproszone
+          const metVal = Math.round(14 + rnd * 16);
           ctxM.fillStyle = `rgb(${metVal},${metVal},${metVal})`;
           ctxM.fillRect(bx + pad, by + pad, bw, bh);
 
-          // Fazowane krawędzie (górny/lewy jasny brzeg, dolny/prawy cień)
-          ctxA.fillStyle = 'rgba(255, 225, 195, 0.14)';
+          // Fazowane krawędzie
+          ctxA.fillStyle = 'rgba(255, 232, 205, 0.22)';
           ctxA.fillRect(bx + pad, by + pad, bw, 3);
           ctxA.fillRect(bx + pad, by + pad, 3, bh);
-          ctxA.fillStyle = 'rgba(10, 6, 4, 0.35)';
+          ctxA.fillStyle = 'rgba(15, 10, 7, 0.32)';
           ctxA.fillRect(bx + pad, by + pad + bh - 3, bw, 3);
           ctxA.fillRect(bx + pad + bw - 3, by + pad, 3, bh);
 
-          ctxB.fillStyle = '#e6e6e6';
+          ctxB.fillStyle = '#ebebeb';
           ctxB.fillRect(bx + pad + 1, by + pad + 1, bw - 2, 2);
           ctxB.fillStyle = '#555555';
           ctxB.fillRect(bx + pad + 1, by + pad + bh - 3, bw - 2, 2);
         }
       }
 
-      // Ziarnistość, wżery oraz wypolerowane przetarcia na kamieniu
-      for (let i = 0; i < 1600; i++) {
+      // Ziarnistość i przetarcia
+      for (let i = 0; i < 1500; i++) {
         const px = this._hash(i, 1, 7) * size;
         const py = this._hash(i, 2, 7) * size;
         const sz = 1 + this._hash(i, 3, 7) * 3.5;
         const dark = this._hash(i, 4, 7) > 0.45;
 
-        ctxA.fillStyle = dark ? 'rgba(18, 12, 9, 0.22)' : 'rgba(220, 195, 170, 0.10)';
+        ctxA.fillStyle = dark ? 'rgba(24, 16, 12, 0.18)' : 'rgba(235, 210, 185, 0.14)';
         ctxA.fillRect(px, py, sz, sz);
 
-        ctxB.fillStyle = dark ? 'rgba(40, 40, 40, 0.28)' : 'rgba(235, 235, 235, 0.2)';
+        ctxB.fillStyle = dark ? 'rgba(45, 45, 45, 0.25)' : 'rgba(235, 235, 235, 0.2)';
         ctxB.fillRect(px, py, sz, sz);
 
-        // Ciemniejsze plamy w Roughness = bardziej lśniące przetarcia kamienia
-        ctxR.fillStyle = dark ? 'rgba(110, 110, 110, 0.25)' : 'rgba(245, 245, 245, 0.2)';
+        ctxR.fillStyle = dark ? 'rgba(115, 115, 115, 0.22)' : 'rgba(230, 230, 230, 0.18)';
         ctxR.fillRect(px, py, sz * 1.4, sz * 1.4);
       }
 
       const res = {
-        map: this._wrapTexture(cAlb, rx, ry, true),
-        bumpMap: this._wrapTexture(cBmp, rx, ry, false),
-        roughnessMap: this._wrapTexture(cRgh, rx, ry, false),
-        metalnessMap: this._wrapTexture(cMet, rx, ry, false)
+        map: this._wrapTexture(cAlb, rx, ry),
+        bumpMap: this._wrapTexture(cBmp, rx, ry),
+        roughnessMap: this._wrapTexture(cRgh, rx, ry),
+        metalnessMap: this._wrapTexture(cMet, rx, ry)
       };
       this._cache.set(key, res);
       return res;
@@ -159,13 +154,13 @@
       const ctxM = cMet.getContext('2d');
 
       // Szczeliny między płytami
-      ctxA.fillStyle = '#1b1f26';
+      ctxA.fillStyle = '#282e38';
       ctxA.fillRect(0, 0, size, size);
-      ctxB.fillStyle = '#242424';
+      ctxB.fillStyle = '#282828';
       ctxB.fillRect(0, 0, size, size);
-      ctxR.fillStyle = '#e0e0e0';
+      ctxR.fillStyle = '#d4d4d4';
       ctxR.fillRect(0, 0, size, size);
-      ctxM.fillStyle = '#404040';
+      ctxM.fillStyle = '#262626';
       ctxM.fillRect(0, 0, size, size);
 
       const half = size / 2;
@@ -178,31 +173,31 @@
 
       panels.forEach(([px, py, pw, ph], idx) => {
         const grad = ctxA.createLinearGradient(px, py, px + pw, py + ph);
-        grad.addColorStop(0, idx % 2 === 0 ? '#555d69' : '#4d5460');
-        grad.addColorStop(1, '#383e47');
+        grad.addColorStop(0, idx % 2 === 0 ? '#798494' : '#6e798a');
+        grad.addColorStop(1, '#545d6b');
         ctxA.fillStyle = grad;
         ctxA.fillRect(px, py, pw, ph);
 
-        ctxB.fillStyle = '#b8b8b8';
+        ctxB.fillStyle = '#bdbdbd';
         ctxB.fillRect(px, py, pw, ph);
 
-        // Szczotkowana stal: niska chropowatość (ok. 0.32) i wysoka metaliczność (ok. 0.85)
-        ctxR.fillStyle = '#525252';
+        // Zbalansowana chropowatość (0.38) i metaliczność (0.28) — odbija błyski, nie przyciemnia sceny
+        ctxR.fillStyle = '#626262';
         ctxR.fillRect(px, py, pw, ph);
 
-        ctxM.fillStyle = '#dadada';
+        ctxM.fillStyle = '#484848';
         ctxM.fillRect(px, py, pw, ph);
 
         // Poziome rysy szczotkowania metalu
         for (let s = 0; s < 45; s++) {
           const sy = py + this._hash(s, idx, 11) * ph;
-          ctxA.fillStyle = 'rgba(255,255,255,0.05)';
+          ctxA.fillStyle = 'rgba(255,255,255,0.08)';
           ctxA.fillRect(px + 4, sy, pw - 8, 1);
-          ctxR.fillStyle = 'rgba(35,35,35,0.22)';
+          ctxR.fillStyle = 'rgba(42,42,42,0.22)';
           ctxR.fillRect(px + 4, sy, pw - 8, 1.5);
         }
 
-        // Nity narożne (wypukłe i bardzo lśniące)
+        // Nity narożne
         const rivets = [
           [px + 10, py + 10],
           [px + pw - 10, py + 10],
@@ -210,7 +205,7 @@
           [px + pw - 10, py + ph - 10]
         ];
         for (const [rxp, ryp] of rivets) {
-          ctxA.fillStyle = '#8b95a5';
+          ctxA.fillStyle = '#b4bfd0';
           ctxA.beginPath();
           ctxA.arc(rxp, ryp, 3.2, 0, Math.PI * 2);
           ctxA.fill();
@@ -220,44 +215,39 @@
           ctxB.arc(rxp, ryp, 3.2, 0, Math.PI * 2);
           ctxB.fill();
 
-          ctxR.fillStyle = '#222222';
+          ctxR.fillStyle = '#303030';
           ctxR.beginPath();
           ctxR.arc(rxp, ryp, 3.2, 0, Math.PI * 2);
           ctxR.fill();
 
-          ctxM.fillStyle = '#ffffff';
+          ctxM.fillStyle = '#6e6e6e';
           ctxM.beginPath();
           ctxM.arc(rxp, ryp, 3.2, 0, Math.PI * 2);
           ctxM.fill();
         }
       });
 
-      // Przetarcia i ślady rdzy/sadzy (matowe w roughnessMap, niemetaliczne w metalnessMap)
-      for (let i = 0; i < 40; i++) {
+      // Ślady użytkowania
+      for (let i = 0; i < 36; i++) {
         const wx = this._hash(i, 5, 19) * size;
         const wy = this._hash(i, 6, 19) * size;
         const wr = 4 + this._hash(i, 7, 19) * 14;
-        ctxA.fillStyle = 'rgba(92, 46, 22, 0.16)';
+        ctxA.fillStyle = 'rgba(110, 58, 30, 0.14)';
         ctxA.beginPath();
         ctxA.arc(wx, wy, wr, 0, Math.PI * 2);
         ctxA.fill();
 
-        ctxR.fillStyle = 'rgba(220, 220, 220, 0.35)';
+        ctxR.fillStyle = 'rgba(190, 190, 190, 0.30)';
         ctxR.beginPath();
         ctxR.arc(wx, wy, wr, 0, Math.PI * 2);
         ctxR.fill();
-
-        ctxM.fillStyle = 'rgba(30, 30, 30, 0.45)';
-        ctxM.beginPath();
-        ctxM.arc(wx, wy, wr, 0, Math.PI * 2);
-        ctxM.fill();
       }
 
       const res = {
-        map: this._wrapTexture(cAlb, rx, ry, true),
-        bumpMap: this._wrapTexture(cBmp, rx, ry, false),
-        roughnessMap: this._wrapTexture(cRgh, rx, ry, false),
-        metalnessMap: this._wrapTexture(cMet, rx, ry, false)
+        map: this._wrapTexture(cAlb, rx, ry),
+        bumpMap: this._wrapTexture(cBmp, rx, ry),
+        roughnessMap: this._wrapTexture(cRgh, rx, ry),
+        metalnessMap: this._wrapTexture(cMet, rx, ry)
       };
       this._cache.set(key, res);
       return res;
@@ -281,22 +271,22 @@
       const ctxR = cRgh.getContext('2d');
       const ctxM = cMet.getContext('2d');
 
-      // Ciemny kompozyt bazowy
-      ctxA.fillStyle = '#182234';
+      // Jasny, dobrze widoczny kompozyt orbitalny
+      ctxA.fillStyle = '#293a59';
       ctxA.fillRect(0, 0, size, size);
       ctxB.fillStyle = '#707070';
       ctxB.fillRect(0, 0, size, size);
       ctxR.fillStyle = '#787878';
       ctxR.fillRect(0, 0, size, size);
-      ctxM.fillStyle = '#b5b5b5';
+      ctxM.fillStyle = '#363636';
       ctxM.fillRect(0, 0, size, size);
 
-      // Siatka kratownicy technicznej (wgłębienia)
-      ctxA.strokeStyle = '#0d131f';
+      // Siatka kratownicy technicznej
+      ctxA.strokeStyle = '#172236';
       ctxA.lineWidth = 3;
-      ctxB.strokeStyle = '#202020';
+      ctxB.strokeStyle = '#242424';
       ctxB.lineWidth = 3;
-      ctxR.strokeStyle = '#d8d8d8';
+      ctxR.strokeStyle = '#cfcfcf';
       ctxR.lineWidth = 3;
 
       for (let g = 0; g <= size; g += 64) {
@@ -308,33 +298,36 @@
         ctxR.beginPath(); ctxR.moveTo(0, g); ctxR.lineTo(size, g); ctxR.stroke();
       }
 
-      // Wypukłe płyty antypoślizgowe o wysokim połysku na krawędziach
+      // Wypukłe płyty pokładowe z jasnym obramowaniem i żebrami
       for (let gx = 0; gx < 4; gx++) {
         for (let gy = 0; gy < 4; gy++) {
           const x = gx * 64 + 6;
           const y = gy * 64 + 6;
           const w = 52;
-          ctxA.fillStyle = (gx + gy) % 2 === 0 ? '#23314a' : '#1e2b42';
+          ctxA.fillStyle = (gx + gy) % 2 === 0 ? '#3b527d' : '#33486e';
           ctxA.fillRect(x, y, w, w);
 
-          ctxB.fillStyle = '#b4b4b4';
+          ctxB.fillStyle = '#b8b8b8';
           ctxB.fillRect(x, y, w, w);
 
-          // Błyszczące obramowanie płyty
-          ctxA.strokeStyle = '#3c5680';
-          ctxA.lineWidth = 1.5;
+          // Jasne, kontrastowe obramowanie płyty
+          ctxA.strokeStyle = '#6389c7';
+          ctxA.lineWidth = 1.8;
           ctxA.strokeRect(x + 1, y + 1, w - 2, w - 2);
 
-          ctxR.fillStyle = '#484848';
+          ctxR.fillStyle = '#585858';
           ctxR.fillRect(x, y, w, w);
 
-          ctxM.fillStyle = '#e0e0e0';
+          // Metaliczność ~0.26 zachowuje pełną czytelność w kosmosie bez environment map
+          ctxM.fillStyle = '#444444';
           ctxM.fillRect(x, y, w, w);
 
           // Żeberka antypoślizgowe na środku płyty
+          ctxA.fillStyle = '#5272ab';
           ctxB.fillStyle = '#efefef';
-          ctxR.fillStyle = '#282828';
+          ctxR.fillStyle = '#343434';
           for (let r = 0; r < 4; r++) {
+            ctxA.fillRect(x + 12, y + 14 + r * 7, w - 24, 2.5);
             ctxB.fillRect(x + 12, y + 14 + r * 7, w - 24, 3);
             ctxR.fillRect(x + 12, y + 14 + r * 7, w - 24, 3);
           }
@@ -342,10 +335,10 @@
       }
 
       const res = {
-        map: this._wrapTexture(cAlb, rx, ry, true),
-        bumpMap: this._wrapTexture(cBmp, rx, ry, false),
-        roughnessMap: this._wrapTexture(cRgh, rx, ry, false),
-        metalnessMap: this._wrapTexture(cMet, rx, ry, false)
+        map: this._wrapTexture(cAlb, rx, ry),
+        bumpMap: this._wrapTexture(cBmp, rx, ry),
+        roughnessMap: this._wrapTexture(cRgh, rx, ry),
+        metalnessMap: this._wrapTexture(cMet, rx, ry)
       };
       this._cache.set(key, res);
       return res;
@@ -369,8 +362,7 @@
       const ctxB = cBmp.getContext('2d');
       const ctxR = cRgh.getContext('2d');
 
-      // Ciemny obsydianowy kamień bazowy
-      ctxA.fillStyle = '#221b29';
+      ctxA.fillStyle = '#342940';
       ctxA.fillRect(0, 0, size, size);
       ctxE.fillStyle = '#000000';
       ctxE.fillRect(0, 0, size, size);
@@ -379,15 +371,13 @@
       ctxR.fillStyle = '#888888';
       ctxR.fillRect(0, 0, size, size);
 
-      // Obramowanie kamiennej płyty
-      ctxA.strokeStyle = '#3c3147';
+      ctxA.strokeStyle = '#5a486e';
       ctxA.lineWidth = 8;
       ctxA.strokeRect(8, 8, size - 16, size - 16);
       ctxB.strokeStyle = '#d0d0d0';
       ctxB.lineWidth = 8;
       ctxB.strokeRect(8, 8, size - 16, size - 16);
 
-      // Rzeźbione, żarzące się runy (wklęsłe w bumpMap, świecące w emissiveMap)
       const drawRuneGlyphs = (ctx, strokeStyle, lineWidth, glowBlur = 0) => {
         ctx.save();
         ctx.strokeStyle = strokeStyle;
@@ -399,12 +389,10 @@
           ctx.shadowBlur = glowBlur;
         }
 
-        // Zewnętrzny okrąg runiczny
         ctx.beginPath();
         ctx.arc(128, 128, 74, 0, Math.PI * 2);
         ctx.stroke();
 
-        // Wewnętrzny symbol forteczny
         ctx.beginPath();
         ctx.moveTo(128, 44);
         ctx.lineTo(128, 212);
@@ -420,16 +408,16 @@
         ctx.restore();
       };
 
-      drawRuneGlyphs(ctxA, '#99ddff', 6, 0);
-      drawRuneGlyphs(ctxE, '#77ccff', 7, 14);
+      drawRuneGlyphs(ctxA, '#b8e6ff', 6, 0);
+      drawRuneGlyphs(ctxE, '#88d4ff', 7, 14);
       drawRuneGlyphs(ctxB, '#181818', 8, 0);
-      drawRuneGlyphs(ctxR, '#202020', 8, 0);
+      drawRuneGlyphs(ctxR, '#282828', 8, 0);
 
       const res = {
-        map: this._wrapTexture(cAlb, 1, 1, true),
-        emissiveMap: this._wrapTexture(cEmi, 1, 1, true),
-        bumpMap: this._wrapTexture(cBmp, 1, 1, false),
-        roughnessMap: this._wrapTexture(cRgh, 1, 1, false)
+        map: this._wrapTexture(cAlb, 1, 1),
+        emissiveMap: this._wrapTexture(cEmi, 1, 1),
+        bumpMap: this._wrapTexture(cBmp, 1, 1),
+        roughnessMap: this._wrapTexture(cRgh, 1, 1)
       };
       this._cache.set(key, res);
       return res;
@@ -450,13 +438,11 @@
 
       const TWO_PI = Math.PI * 2;
 
-      // Warstwa 1-3: Bezszwowe pole termiczne (głęboka magma + rzeki żaru + białe żyły)
       for (let y = 0; y < size; y++) {
         const ny = (y / size) * TWO_PI;
         for (let x = 0; x < size; x++) {
           const nx = (x / size) * TWO_PI;
 
-          // Zniekształcenie domenowe (domain warping) dla organicznego przepływu lawy
           const warpX = Math.sin(nx * 2 + Math.cos(ny * 2)) * 0.85 + Math.cos(ny * 3 - nx) * 0.45;
           const warpY = Math.cos(ny * 2 + Math.sin(nx * 2)) * 0.85 + Math.sin(nx * 3 + ny) * 0.45;
 
@@ -464,33 +450,28 @@
           const v2 = Math.sin((nx + ny) * 4 - warpX * 1.8) * 0.5;
           const v3 = Math.cos((nx - ny) * 6 + warpY * 2.5) * 0.28;
 
-          // Wartość temperatury w zakresie [0 .. 1]
           let heat = (v1 + v2 + v3 + 1.78) / 3.56;
           heat = Math.max(0, Math.min(1, heat));
 
-          // Wąskie, supergorące szczeliny termiczne (ridge noise)
           const ridge = 1.0 - Math.min(1.0, Math.abs(v1 + v2 * 0.6) * 2.6);
           heat = Math.min(1.0, heat * 0.78 + Math.pow(ridge, 3) * 0.55);
 
           let r, g, b;
           if (heat < 0.34) {
-            // Warstwa 1: Ciemna, zastygająca skorupa bazaltowa
             const t = heat / 0.34;
-            r = Math.round(28 + t * 85);
-            g = Math.round(8 + t * 14);
-            b = Math.round(6 + t * 6);
+            r = Math.round(45 + t * 95);
+            g = Math.round(12 + t * 20);
+            b = Math.round(8 + t * 8);
           } else if (heat < 0.72) {
-            // Warstwa 2: Płynąca pomarańczowo-czerwona magma
             const t = (heat - 0.34) / 0.38;
-            r = Math.round(113 + t * 142);
-            g = Math.round(22 + t * 118);
-            b = Math.round(12 + t * 14);
+            r = Math.round(140 + t * 115);
+            g = Math.round(32 + t * 125);
+            b = Math.round(16 + t * 18);
           } else {
-            // Warstwa 3: Żółto-białe żyły o najwyższej temperaturze
             const t = (heat - 0.72) / 0.28;
             r = 255;
-            g = Math.round(140 + t * 112);
-            b = Math.round(26 + t * 175);
+            g = Math.round(157 + t * 98);
+            b = Math.round(34 + t * 185);
           }
 
           const idx = (y * size + x) * 4;
@@ -502,12 +483,10 @@
       }
       ctx.putImageData(imgData, 0, 0);
 
-      // Warstwa 4: Pływające kry ostygłej skorupy wulkanicznej z żarzącą się obwódką
-      // Rysowane z zawijaniem na krawędziach (dx, dy in [-size, 0, +size]), aby kafelkowanie było w 100% bezszwowe
-      for (let i = 0; i < 34; i++) {
+      for (let i = 0; i < 32; i++) {
         const cx = this._hash(i, 1, 91) * size;
         const cy = this._hash(i, 2, 91) * size;
-        const rad = 10 + this._hash(i, 3, 91) * 24;
+        const rad = 10 + this._hash(i, 3, 91) * 22;
         const sides = 5 + Math.floor(this._hash(i, 4, 91) * 4);
 
         for (const ox of [-size, 0, size]) {
@@ -528,28 +507,26 @@
             }
             ctx.closePath();
 
-            // Żarząca się obwódka wokół kry
-            ctx.shadowColor = '#ff6a00';
+            ctx.shadowColor = '#ff7b14';
             ctx.shadowBlur = 10;
-            ctx.fillStyle = '#1f0d08';
+            ctx.fillStyle = '#29110a';
             ctx.fill();
             ctx.lineWidth = 1.6;
-            ctx.strokeStyle = 'rgba(255, 145, 35, 0.65)';
+            ctx.strokeStyle = 'rgba(255, 160, 45, 0.75)';
             ctx.stroke();
             ctx.restore();
           }
         }
       }
 
-      // Warstwa 5: Jasne pęcherze gazowe i rozbłyski żaru
       for (let i = 0; i < 65; i++) {
         const bx = this._hash(i, 7, 55) * size;
         const by = this._hash(i, 8, 55) * size;
         const br = 1.5 + this._hash(i, 9, 55) * 3.5;
 
         const grad = ctx.createRadialGradient(bx, by, 0, bx, by, br * 2.4);
-        grad.addColorStop(0, 'rgba(255, 250, 210, 0.95)');
-        grad.addColorStop(0.5, 'rgba(255, 150, 20, 0.55)');
+        grad.addColorStop(0, 'rgba(255, 252, 215, 0.95)');
+        grad.addColorStop(0.5, 'rgba(255, 155, 25, 0.6)');
         grad.addColorStop(1, 'rgba(255, 60, 0, 0)');
         ctx.fillStyle = grad;
         ctx.beginPath();
@@ -557,7 +534,7 @@
         ctx.fill();
       }
 
-      const tex = this._wrapTexture(canvas, 3, 3, true);
+      const tex = this._wrapTexture(canvas, 3, 3);
       this._cache.set(key, tex);
       return tex;
     }
@@ -573,17 +550,15 @@
       const canvas = this._makeCanvas(size, size);
       const ctx = canvas.getContext('2d');
 
-      ctx.fillStyle = '#111622';
+      ctx.fillStyle = '#151c2b';
       ctx.fillRect(0, 0, size, size);
 
-      // Pierścień zewnętrzny
       ctx.strokeStyle = borderHex;
       ctx.lineWidth = 14;
       ctx.beginPath();
       ctx.arc(128, 128, 112, 0, Math.PI * 2);
       ctx.stroke();
 
-      // Wewnętrzne pierścienie energetyczne
       ctx.strokeStyle = arrowHex;
       ctx.lineWidth = 4;
       ctx.beginPath();
@@ -592,7 +567,6 @@
 
       ctx.fillStyle = arrowHex;
       if (isVertical) {
-        // Koncentryczny rdzeń dla skoczni pionowej
         ctx.beginPath();
         ctx.arc(128, 128, 44, 0, Math.PI * 2);
         ctx.fill();
@@ -601,7 +575,6 @@
         ctx.arc(128, 128, 18, 0, Math.PI * 2);
         ctx.fill();
       } else {
-        // Potrójne szewrony wskazujące kierunek lotu (ku górze tekstury)
         for (let i = 0; i < 3; i++) {
           const yOff = 68 + i * 44;
           ctx.beginPath();
@@ -617,7 +590,6 @@
       }
 
       const tex = new THREE.CanvasTexture(canvas);
-      if (THREE.sRGBEncoding) tex.encoding = THREE.sRGBEncoding;
       tex.needsUpdate = true;
       this._cache.set(key, tex);
       return tex;
@@ -634,17 +606,15 @@
       const canvas = this._makeCanvas(size, size);
       const ctx = canvas.getContext('2d');
 
-      ctx.fillStyle = '#8f2419';
+      ctx.fillStyle = '#b02d20';
       ctx.fillRect(0, 0, size, size);
 
-      // Stalowe obręcze
-      ctx.fillStyle = '#2c3038';
+      ctx.fillStyle = '#363b45';
       ctx.fillRect(0, 14, size, 22);
       ctx.fillRect(0, 118, size, 20);
       ctx.fillRect(0, 220, size, 22);
 
-      // Żółto-czarny pas ostrzegawczy
-      ctx.fillStyle = '#e09a1e';
+      ctx.fillStyle = '#f0a824';
       ctx.fillRect(0, 56, size, 48);
       ctx.fillStyle = '#181818';
       for (let x = -48; x < size + 48; x += 32) {
@@ -657,13 +627,13 @@
         ctx.fill();
       }
 
-      const tex = this._wrapTexture(canvas, 1, 1, true);
+      const tex = this._wrapTexture(canvas, 1, 1);
       this._cache.set(key, tex);
       return tex;
     }
 
     // =========================================================
-    // 8. KOPUŁY NIEBA (PIEKIELNA TWIERDZA / GŁĘBOKI KOSMOS)
+    // 8. KOPUŁY NIEBA (Górna połowa płótna y=0..135 to widoczne niebo nad horyzontem!)
     // =========================================================
     createSkyDome(skyType = 'hell') {
       const canvas = this._makeCanvas(512, 256);
@@ -671,51 +641,89 @@
 
       if (skyType === 'space') {
         const grad = ctx.createLinearGradient(0, 0, 0, 256);
-        grad.addColorStop(0, '#02040c');
-        grad.addColorStop(0.55, '#070e24');
-        grad.addColorStop(1, '#0e1b3d');
+        grad.addColorStop(0.0, '#07112b');
+        grad.addColorStop(0.45, '#102252');
+        grad.addColorStop(0.75, '#162f6e');
+        grad.addColorStop(1.0, '#09132e');
         ctx.fillStyle = grad;
         ctx.fillRect(0, 0, 512, 256);
 
-        // Mgławice orbitalne
-        const neb1 = ctx.createRadialGradient(140, 85, 8, 140, 85, 95);
-        neb1.addColorStop(0, 'rgba(90, 55, 190, 0.35)');
-        neb1.addColorStop(1, 'rgba(90, 55, 190, 0)');
+        // Jasne mgławice orbitalne
+        const neb1 = ctx.createRadialGradient(145, 72, 10, 145, 72, 115);
+        neb1.addColorStop(0, 'rgba(135, 85, 245, 0.55)');
+        neb1.addColorStop(0.5, 'rgba(85, 55, 195, 0.25)');
+        neb1.addColorStop(1, 'rgba(85, 55, 195, 0)');
         ctx.fillStyle = neb1;
         ctx.fillRect(0, 0, 512, 256);
 
-        const neb2 = ctx.createRadialGradient(380, 110, 10, 380, 110, 110);
-        neb2.addColorStop(0, 'rgba(35, 155, 220, 0.28)');
-        neb2.addColorStop(1, 'rgba(35, 155, 220, 0)');
+        const neb2 = ctx.createRadialGradient(385, 95, 12, 385, 95, 125);
+        neb2.addColorStop(0, 'rgba(55, 195, 255, 0.48)');
+        neb2.addColorStop(0.5, 'rgba(30, 130, 210, 0.22)');
+        neb2.addColorStop(1, 'rgba(30, 130, 210, 0)');
         ctx.fillStyle = neb2;
         ctx.fillRect(0, 0, 512, 256);
 
+        // Planeta z pierścieniem widoczna na nieboskłonie
+        ctx.save();
+        const pGrad = ctx.createLinearGradient(255, 42, 295, 82);
+        pGrad.addColorStop(0, '#7ab8ff');
+        pGrad.addColorStop(1, '#26447a');
+        ctx.fillStyle = pGrad;
+        ctx.beginPath();
+        ctx.arc(275, 62, 22, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.strokeStyle = 'rgba(170, 220, 255, 0.55)';
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.ellipse(275, 62, 42, 9, -0.28, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.restore();
+
         // Gwiazdy
-        for (let i = 0; i < 420; i++) {
+        for (let i = 0; i < 480; i++) {
           const sx = this._hash(i, 1, 33) * 512;
-          const sy = this._hash(i, 2, 33) * 230;
-          const sr = 0.6 + this._hash(i, 3, 33) * 1.4;
-          const alpha = 0.4 + this._hash(i, 4, 33) * 0.6;
-          ctx.fillStyle = i % 7 === 0 ? `rgba(150, 220, 255, ${alpha})` : `rgba(255, 250, 240, ${alpha})`;
+          const sy = this._hash(i, 2, 33) * 245;
+          const sr = 0.8 + this._hash(i, 3, 33) * 1.6;
+          const alpha = 0.55 + this._hash(i, 4, 33) * 0.45;
+          ctx.fillStyle = i % 5 === 0 ? `rgba(165, 228, 255, ${alpha})` : `rgba(255, 252, 245, ${alpha})`;
           ctx.fillRect(sx, sy, sr, sr);
         }
       } else {
-        // Piekielne niebo Twierdzy z łuną wulkaniczną i chmurami popiołu
+        // Piekielne niebo Twierdzy: cała górna kopuła (y = 0..135) rozświetlona ognistą łuną
         const grad = ctx.createLinearGradient(0, 0, 0, 256);
-        grad.addColorStop(0, '#0d0403');
-        grad.addColorStop(0.45, '#2b0d07');
-        grad.addColorStop(0.82, '#691c0b');
-        grad.addColorStop(1, '#b83812');
+        grad.addColorStop(0.0, '#36110a');
+        grad.addColorStop(0.24, '#6e210e');
+        grad.addColorStop(0.46, '#c94316');
+        grad.addColorStop(0.56, '#f26a21');
+        grad.addColorStop(1.0, '#4d1409');
         ctx.fillStyle = grad;
         ctx.fillRect(0, 0, 512, 256);
 
-        for (let i = 0; i < 65; i++) {
+        // Wielkie wulkaniczne słońce / księżyc zaćmienia nad twierdzą
+        const sunGrad = ctx.createRadialGradient(256, 68, 6, 256, 68, 72);
+        sunGrad.addColorStop(0, 'rgba(255, 235, 165, 0.95)');
+        sunGrad.addColorStop(0.35, 'rgba(255, 130, 35, 0.65)');
+        sunGrad.addColorStop(1, 'rgba(255, 70, 15, 0)');
+        ctx.fillStyle = sunGrad;
+        ctx.beginPath();
+        ctx.arc(256, 68, 72, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Świetliste pasma ognistych chmur na wysokim niebie (y = 15..125)
+        for (let i = 0; i < 42; i++) {
           const cx = this._hash(i, 1, 77) * 512;
-          const cy = 40 + this._hash(i, 2, 77) * 170;
-          const cr = 18 + this._hash(i, 3, 77) * 42;
+          const cy = 15 + this._hash(i, 2, 77) * 112;
+          const cr = 22 + this._hash(i, 3, 77) * 45;
+          const isBright = i % 3 !== 0;
           const cGrad = ctx.createRadialGradient(cx, cy, 2, cx, cy, cr);
-          cGrad.addColorStop(0, 'rgba(20, 7, 5, 0.45)');
-          cGrad.addColorStop(1, 'rgba(20, 7, 5, 0)');
+          if (isBright) {
+            cGrad.addColorStop(0, 'rgba(255, 135, 45, 0.34)');
+            cGrad.addColorStop(1, 'rgba(255, 90, 20, 0)');
+          } else {
+            cGrad.addColorStop(0, 'rgba(42, 12, 7, 0.35)');
+            cGrad.addColorStop(1, 'rgba(42, 12, 7, 0)');
+          }
           ctx.fillStyle = cGrad;
           ctx.beginPath();
           ctx.arc(cx, cy, cr, 0, Math.PI * 2);
@@ -724,7 +732,6 @@
       }
 
       const tex = new THREE.CanvasTexture(canvas);
-      if (THREE.sRGBEncoding) tex.encoding = THREE.sRGBEncoding;
       const dome = new THREE.Mesh(
         new THREE.SphereGeometry(240, 24, 16),
         new THREE.MeshBasicMaterial({ map: tex, side: THREE.BackSide, fog: false })
