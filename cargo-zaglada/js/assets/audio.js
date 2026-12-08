@@ -76,7 +76,16 @@
       } else if (slot === 4) {
         this._tone(980, 140, 0.42, 'sawtooth', 0.24);
         this._tone(1450, 320, 0.35, 'sine', 0.18);
+      } else if (slot === 5) {
+        this._tone(640, 190, 0.11, 'sawtooth', 0.18);
+        this._tone(1280, 420, 0.09, 'sine', 0.14);
       }
+    }
+
+    playOverheat() {
+      this.init();
+      this._noise(0.55, 1800, 0.28, 'bandpass');
+      this._tone(240, 95, 0.45, 'sawtooth', 0.2);
     }
 
     playExplosion() {

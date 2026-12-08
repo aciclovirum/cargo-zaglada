@@ -185,7 +185,7 @@
         if (e.code === 'Space' && this.isPlaying && !this.paused) {
           e.preventDefault();
         }
-        if (['Digit1', 'Digit2', 'Digit3', 'Digit4'].includes(e.code)) {
+        if (['Digit1', 'Digit2', 'Digit3', 'Digit4', 'Digit5'].includes(e.code)) {
           const slot = Number(e.code.replace('Digit', ''));
           this.weapons.selectWeapon(slot);
           this._updateWeaponUI();
@@ -206,8 +206,8 @@
       document.addEventListener('wheel', (e) => {
         if (!this.isPlaying || this.paused) return;
         let next = this.weapons.currentSlot + (e.deltaY > 0 ? 1 : -1);
-        if (next > 4) next = 1;
-        if (next < 1) next = 4;
+        if (next > 5) next = 1;
+        if (next < 1) next = 5;
         this.weapons.selectWeapon(next);
         this._updateWeaponUI();
       });
@@ -647,6 +647,20 @@
         document.getElementById('quad-timer').textContent = this.player.quadTimer.toFixed(1);
       } else {
         quadBanner.classList.add('hidden');
+      }
+      const heatWrap = document.getElementById('plasma-heat-wrap');
+      if (heatWrap) {
+        if (this.weapons.currentSlot === 5 || this.weapons.plasmaHeat > 0.01) {
+          heatWrap.classList.remove('hidden');
+          heatWrap.classList.toggle('overheated', this.weapons.plasmaOverheated);
+          const pct = Math.round(this.weapons.plasmaHeat * 100);
+          document.getElementById('plasma-heat-fill').style.width = pct + '%';
+          document.getElementById('plasma-heat-label').textContent = this.weapons.plasmaOverheated
+            ? `PRZEGRZANIE LUFY! CHŁODZENIE (${this.weapons.plasmaLockTimer.toFixed(1)}s)`
+            : `TEMPERATURA PLAZMY: ${pct}%`;
+        } else {
+          heatWrap.classList.add('hidden');
+        }
       }
     }
 

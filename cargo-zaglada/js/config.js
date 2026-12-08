@@ -108,6 +108,25 @@
         maxAmmo: 30,
         range: 150,
         color: 0x38d4ff
+      },
+      5: {
+        id: 5,
+        name: 'Działko Plazmowe',
+        type: 'projectile',
+        speed: 62,
+        damage: 18,
+        cooldown: 0.10,
+        ammoCost: 1,
+        startAmmo: 60,
+        maxAmmo: 150,
+        radius: 0.17,
+        splash: 1.85,
+        rocketJumpForce: 3.8,
+        selfSplashScale: 0.12,
+        heatPerShot: 0.095,
+        coolRate: 0.36,
+        overheatLock: 1.4,
+        color: 0x00f0ff
       }
     },
 

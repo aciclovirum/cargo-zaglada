@@ -72,11 +72,17 @@
       this.currentSlot = 1;
       this.cooldown = 0;
       this.recoil = 0;
+      this.plasmaHeat = 0;
+      this.plasmaOverheated = false;
+      this.plasmaLockTimer = 0;
+
+      const W = Quake.CONFIG.WEAPONS;
       this.ammo = {
-        1: Quake.CONFIG.WEAPONS[1].startAmmo,
-        2: Quake.CONFIG.WEAPONS[2].startAmmo,
-        3: Quake.CONFIG.WEAPONS[3].startAmmo,
-        4: Quake.CONFIG.WEAPONS[4].startAmmo
+        1: W[1].startAmmo,
+        2: W[2].startAmmo,
+        3: W[3].startAmmo,
+        4: W[4].startAmmo,
+        5: W[5] ? W[5].startAmmo : 60
       };
 
       this.projectiles = [];
@@ -84,9 +90,15 @@
     }
 
     resetAmmo() {
-      for (const k of [1, 2, 3, 4]) {
-        this.ammo[k] = Quake.CONFIG.WEAPONS[k].startAmmo;
+      const W = Quake.CONFIG.WEAPONS;
+      for (const k of [1, 2, 3, 4, 5]) {
+        if (W[k]) {
+          this.ammo[k] = W[k].startAmmo;
+        }
       }
+      this.plasmaHeat = 0;
+      this.plasmaOverheated = false;
+      this.plasmaLockTimer = 0;
       this.selectWeapon(1);
     }
 
@@ -112,37 +124,55 @@
     }
 
     selectWeapon(slot) {
-      if (!Quake.CONFIG.WEAPONS[slot]) return;
-      this.currentSlot = slot;
       const w = Quake.CONFIG.WEAPONS[slot];
+      if (!w) return;
+      this.currentSlot = slot;
       this.muzzleCore.material.color.setHex(w.color);
-      this.gunBarrel.scale.set(slot === 3 ? 1.5 : 1, 1, slot === 4 ? 1.35 : 1);
+      this.gunBarrel.scale.set(
+        slot === 3 ? 1.5 : (slot === 5 ? 1.25 : 1),
+        slot === 5 ? 1.25 : 1,
+        slot === 4 ? 1.35 : 1
+      );
     }
 
     getCurrentAmmo() {
-      return this.ammo[this.currentSlot];
+      return this.ammo[this.currentSlot] || 0;
     }
 
     addAmmo(amount) {
-      for (const k of [1, 2, 3, 4]) {
-        const w = Quake.CONFIG.WEAPONS[k];
-        const add = k === 2 ? amount * 2 : Math.max(4, Math.round(amount * 0.6));
+      const W = Quake.CONFIG.WEAPONS;
+      for (const k of [1, 2, 3, 4, 5]) {
+        const w = W[k];
+        if (!w) continue;
+        const add = (k === 2 || k === 5) ? amount * 2 : Math.max(4, Math.round(amount * 0.6));
         this.ammo[k] = Math.min(w.maxAmmo, this.ammo[k] + add);
       }
     }
 
     fire(origin, forward, quadActive, targets, onHitCallback, onNetworkShoot) {
       const w = Quake.CONFIG.WEAPONS[this.currentSlot];
+      if (!w) return false;
+      if (this.currentSlot === 5 && this.plasmaOverheated) return false;
       if (this.cooldown > 0 || this.ammo[this.currentSlot] < w.ammoCost) return false;
 
       this.ammo[this.currentSlot] -= w.ammoCost;
       this.cooldown = w.cooldown;
-      this.recoil = 0.14;
+      this.recoil = this.currentSlot === 5 ? 0.08 : 0.14;
       this.audio.playWeapon(this.currentSlot);
 
       const mult = quadActive ? 4 : 1;
       const muzzlePos = origin.clone().addScaledVector(forward, 0.7);
       muzzlePos.y -= 0.12;
+
+      if (this.currentSlot === 5) {
+        this.plasmaHeat = Math.min(1.0, this.plasmaHeat + (w.heatPerShot || 0.095));
+        if (this.plasmaHeat >= 1.0) {
+          this.plasmaOverheated = true;
+          this.plasmaLockTimer = w.overheatLock || 1.4;
+          if (this.audio.playOverheat) this.audio.playOverheat();
+          this.particles.spawnBurst(muzzlePos, 0xff5522, 12, 4);
+        }
+      }
 
       if (w.type === 'hitscan') {
         const rays = [];
@@ -158,19 +188,36 @@
           rays.push(end);
         }
         if (onNetworkShoot) {
-          onNetworkShoot({ slot: this.currentSlot, origin: origin.toArray(), dir: forward.toArray(), end: rays[0].toArray(), quad: quadActive });
+          onNetworkShoot({
+            slot: this.currentSlot,
+            origin: origin.toArray(),
+            dir: forward.toArray(),
+            end: rays[0].toArray(),
+            quad: quadActive
+          });
         }
       } else if (w.type === 'rail') {
         const end = this._traceAndDamage(origin, forward, w.range, w.damage * mult, targets, onHitCallback, true);
         this.particles.spawnBeam(muzzlePos, end, quadActive ? 0x4da6ff : w.color, 0.085, 0.48);
         this.particles.spawnBurst(end, w.color, 14, 6);
         if (onNetworkShoot) {
-          onNetworkShoot({ slot: this.currentSlot, origin: origin.toArray(), dir: forward.toArray(), end: end.toArray(), quad: quadActive });
+          onNetworkShoot({
+            slot: this.currentSlot,
+            origin: origin.toArray(),
+            dir: forward.toArray(),
+            end: end.toArray(),
+            quad: quadActive
+          });
         }
       } else if (w.type === 'projectile') {
         this.spawnProjectile(muzzlePos, forward, w, mult, true);
         if (onNetworkShoot) {
-          onNetworkShoot({ slot: this.currentSlot, origin: muzzlePos.toArray(), dir: forward.toArray(), quad: quadActive });
+          onNetworkShoot({
+            slot: this.currentSlot,
+            origin: muzzlePos.toArray(),
+            dir: forward.toArray(),
+            quad: quadActive
+          });
         }
       }
 
@@ -226,6 +273,23 @@
       if (this.cooldown > 0) this.cooldown -= dt;
       if (this.recoil > 0) this.recoil = Math.max(0, this.recoil - dt * 0.8);
 
+      // Chłodzenie Działka Plazmowego
+      const plasmaCfg = Quake.CONFIG.WEAPONS[5] || { coolRate: 0.36 };
+      if (this.plasmaOverheated) {
+        this.plasmaLockTimer -= dt;
+        this.plasmaHeat = Math.max(0, this.plasmaHeat - plasmaCfg.coolRate * 1.2 * dt);
+        if (this.plasmaLockTimer <= 0) {
+          this.plasmaOverheated = false;
+        }
+      } else if (this.plasmaHeat > 0) {
+        this.plasmaHeat = Math.max(0, this.plasmaHeat - plasmaCfg.coolRate * dt);
+      }
+
+      if (this.currentSlot === 5) {
+        const c = new THREE.Color(0x00f0ff).lerp(new THREE.Color(0xff3311), this.plasmaHeat);
+        this.muzzleCore.material.color.copy(c);
+      }
+
       this.viewGroup.position.set(
         0.28 + Math.cos(walkBob * 0.5) * 0.015,
         -0.26 + Math.abs(Math.sin(walkBob)) * 0.015,
@@ -263,7 +327,7 @@
         if (exploded) {
           if (p.weapon.splash > 0) {
             this.audio.playExplosion();
-            this.particles.spawnBurst(nextPos, 0xff5511, 24, 11);
+            this.particles.spawnBurst(nextPos, p.weapon.color || 0xff5511, 20, 10);
 
             if (p.isLocal) {
               for (const t of targets) {
@@ -280,7 +344,8 @@
                 const push = playerPos.clone().add(new THREE.Vector3(0, 1.0, 0)).sub(nextPos).normalize();
                 playerVel.addScaledVector(push, p.weapon.rocketJumpForce * Math.max(0.35, ratio));
                 playerVel.y = Math.max(playerVel.y, p.weapon.rocketJumpForce * 0.85 * Math.max(0.4, ratio));
-                if (onSelfSplash) onSelfSplash(Math.round(p.damage * 0.35 * ratio));
+                const selfScale = typeof p.weapon.selfSplashScale === 'number' ? p.weapon.selfSplashScale : 0.35;
+                if (onSelfSplash) onSelfSplash(Math.round(p.damage * selfScale * ratio));
               }
             }
           } else {
