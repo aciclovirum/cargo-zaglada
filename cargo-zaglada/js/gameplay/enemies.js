@@ -107,10 +107,21 @@
       }
     }
 
+    // Sprawdza, czy pomiędzy przeciwnikiem a graczem nie ma ściany, kolumny, stropu ani muru labiryntu
+    _hasLineOfSight(fromPos, targetPos) {
+      const toTarget = targetPos.clone().sub(fromPos);
+      const dist = toTarget.length();
+      if (dist < 0.15) return true;
+      const dir = toTarget.divideScalar(dist);
+      const wallDist = this.physics.raycastWorld(fromPos, dir, dist);
+      return wallDist >= dist - 0.35;
+    }
+
     update(dt, playerPos, onPlayerDamaged, onWaveCleared, onEnemyKilled) {
       let aliveCount = 0;
       const voidLimit = typeof this.map.voidY === 'number' ? this.map.voidY : -14;
       const halfBound = ((this.map && this.map.mapSize ? this.map.mapSize : 164) * 0.5) - 2;
+      const playerTargetPt = playerPos.clone().add(new THREE.Vector3(0, 1.1, 0));
 
       for (const e of this.enemies) {
         if (!e.alive) continue;
@@ -165,14 +176,21 @@
 
         e.cooldown -= dt;
         if (e.cooldown <= 0 && horizDist <= e.def.attackRange) {
+          // Przeciwnik atakuje tylko wtedy, gdy ma czystą linię wzroku (bez przeszkód po drodze)
+          if (!this._hasLineOfSight(e.pos, playerTargetPt)) {
+            e.cooldown = 0.25;
+            continue;
+          }
+
           e.cooldown = e.def.cooldown;
           if (horizDist < 2.8) {
             onPlayerDamaged(e.def.damage, e.def.name);
           } else {
-            const shotDir = playerPos.clone().add(new THREE.Vector3(0, 1.0, 0)).sub(e.pos).normalize();
+            const shotDir = playerTargetPt.clone().sub(e.pos).normalize();
+            const shotColor = e.typeKey === 'shambler' ? 0x66ccff : 0xff6611;
             const proj = new THREE.Mesh(
               new THREE.SphereGeometry(0.22, 6, 6),
-              new THREE.MeshBasicMaterial({ color: e.typeKey === 'shambler' ? 0x66ccff : 0xff6611 })
+              new THREE.MeshBasicMaterial({ color: shotColor })
             );
             proj.position.copy(e.pos);
             this.scene.add(proj);
@@ -181,19 +199,36 @@
               vel: shotDir.multiplyScalar(22),
               damage: e.def.damage,
               sourceName: e.def.name,
+              color: shotColor,
               life: 3.5
             });
           }
         }
       }
 
+      // Pociski wrogów — sprawdzają kolizje ze ścianami i rozbijają się o osłony
       const shotBound = halfBound + 20;
       for (let i = this.enemyShots.length - 1; i >= 0; i--) {
         const s = this.enemyShots[i];
         s.life -= dt;
-        s.mesh.position.addScaledVector(s.vel, dt);
 
-        if (s.mesh.position.distanceTo(playerPos.clone().add(new THREE.Vector3(0, 1.0, 0))) < 1.1) {
+        const stepVec = s.vel.clone().multiplyScalar(dt);
+        const stepLen = stepVec.length();
+        if (stepLen > 0.001) {
+          const stepDir = stepVec.clone().normalize();
+          const hitWallDist = this.physics.raycastWorld(s.mesh.position, stepDir, stepLen + 0.15);
+          if (hitWallDist <= stepLen + 0.1) {
+            const impactPos = s.mesh.position.clone().addScaledVector(stepDir, hitWallDist);
+            this.particles.spawnBurst(impactPos, s.color || 0xff6611, 6, 4);
+            this.scene.remove(s.mesh);
+            this.enemyShots.splice(i, 1);
+            continue;
+          }
+        }
+
+        s.mesh.position.add(stepVec);
+
+        if (s.mesh.position.distanceTo(playerTargetPt) < 0.95) {
           onPlayerDamaged(s.damage, s.sourceName);
           this.scene.remove(s.mesh);
           this.enemyShots.splice(i, 1);
