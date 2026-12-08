@@ -136,11 +136,13 @@
       this.scene.fog = new THREE.FogExp2(cfg.fogColor, cfg.fogDensity);
 
       if (cfg.skyType === 'space') {
-        this.hemiLight.color.setHex(0x88b8ff);
-        this.hemiLight.groundColor.setHex(0x101830);
+        this.hemiLight.color.setHex(0xb8d8ff);
+        this.hemiLight.groundColor.setHex(0x2a3e6b);
+        this.hemiLight.intensity = 1.25;
       } else {
-        this.hemiLight.color.setHex(0xffb48a);
-        this.hemiLight.groundColor.setHex(0x26140e);
+        this.hemiLight.color.setHex(0xffcca3);
+        this.hemiLight.groundColor.setHex(0x3d2116);
+        this.hemiLight.intensity = 0.95;
       }
 
       this.map = cfg.id === 'kosmos'
