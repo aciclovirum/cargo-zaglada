@@ -81,61 +81,130 @@
       this._addBox(0, 0.2, 0, 6.4, 0.4, 6.4, this.matTrim);
       this._addVisualPlate(0, 0.42, 0, 3.0, 3.0, this._createRuneMat(1, 1));
 
-      // Osłony taktyczne na centralnej platformie
-      this._addBox(-7.5, 1.1, -6.5, 3.4, 2.2, 1.0, this.matTrim);
-      this._addBox(7.5, 1.1, 6.5, 3.4, 2.2, 1.0, this.matTrim);
-      this._addBox(-7.5, 1.1, 6.5, 1.0, 2.2, 3.4, this.matTrim);
-      this._addBox(7.5, 1.1, -6.5, 1.0, 2.2, 3.4, this.matTrim);
+      // Daszek nad centralnym rdzeniem (prześwit 4.4 m — chroni przed ostrzałem z góry)
+      this._addCanopy(0, 0.0, 0, 8.2, 8.2, 4.4, this.matDeckMain, this.matNeonCyan);
+
+      // Słupy narożne na głównej platformie (osłona przed snajperami z Bastionów)
+      this._addPillar(-10.8, 0.0, -10.8, 1.15, 4.4, this.matNeonCyan);
+      this._addPillar(10.8, 0.0, -10.8, 1.15, 4.4, this.matNeonCyan);
+      this._addPillar(-10.8, 0.0, 10.8, 1.15, 4.4, this.matNeonCyan);
+      this._addPillar(10.8, 0.0, 10.8, 1.15, 4.4, this.matNeonCyan);
+
+      // Bariery taktyczne na głównej platformie (wokół wyjść na kładki i wyrzutnie)
+      this._addBarrier(-5.4, 0.0, -10.4, 3.4, 1.85, 0.85, this.matNeonCyan);
+      this._addBarrier(5.4, 0.0, -10.4, 3.4, 1.85, 0.85, this.matNeonCyan);
+      this._addBarrier(-5.4, 0.0, 10.4, 3.4, 1.85, 0.85, this.matNeonCyan);
+      this._addBarrier(5.4, 0.0, 10.4, 3.4, 1.85, 0.85, this.matNeonCyan);
+
+      this._addBarrier(-8.4, 0.0, -4.4, 0.85, 1.65, 2.8, this.matNeonPurple);
+      this._addBarrier(-8.4, 0.0, 4.4, 0.85, 1.65, 2.8, this.matNeonPurple);
+      this._addBarrier(8.4, 0.0, -4.4, 0.85, 1.65, 2.8, this.matNeonPurple);
+      this._addBarrier(8.4, 0.0, 4.4, 0.85, 1.65, 2.8, this.matNeonPurple);
 
       // =========================================================
-      // 2. KŁADKI I RAMPY PROWADZĄCE DOKŁADNIE DO KRAWĘDZI PLATFORM N / S
+      // 2. KŁADKI, BARIERKI MOSTOWE I PLATFORMY PÓŁNOC / POŁUDNIE
       // =========================================================
-      // Kładka Północna: Z = -13 do -27 (górna powierzchnia dokładnie Y = 0.0)
-      this._addPlatform(0, -0.25, -20, 3.8, 0.5, 14, this.matTrim, this.matNeonCyan);
-      // Rampa Północna: Z = -27 (Y = 0.0) -> Z = -36 (Y = 4.5) styka się idealnie z krawędzią Z = -36!
-      this._addRampZ(0, 0, 4.5, -31.5, 3.8, 9.0, -1, this.matTrim);
+      // Kładka Północna: Z = -13 do -27 (Y = 0.0)
+      this._addPlatform(0, -0.25, -20, 4.2, 0.5, 14, this.matTrim, this.matNeonCyan);
+      // Boczne osłony balistyczne na kładce północnej
+      this._addBarrier(-1.75, 0.0, -17.5, 0.35, 1.25, 3.4, this.matNeonCyan);
+      this._addBarrier(1.75, 0.0, -17.5, 0.35, 1.25, 3.4, this.matNeonCyan);
+      this._addBarrier(-1.75, 0.0, -23.0, 0.35, 1.25, 3.4, this.matNeonCyan);
+      this._addBarrier(1.75, 0.0, -23.0, 0.35, 1.25, 3.4, this.matNeonCyan);
+
+      // Rampa Północna: Z = -27 (Y = 0.0) -> Z = -36 (Y = 4.5)
+      this._addRampZ(0, 0, 4.5, -31.5, 4.2, 9.0, -1, this.matTrim);
+
       // Platforma Północna: Z = -36 do -52 (środek Z = -44, szerokość 22, wysokość Y = 4.5)
       this._addPlatform(0, 4.0, -44, 22, 1.0, 16, this.matDeckWing, this.matNeonPurple);
+      this._addCanopy(0, 4.5, -45.5, 11.4, 7.6, 4.1, this.matDeckWing, this.matNeonPurple);
+      this._addBarrier(-5.6, 4.5, -36.6, 4.4, 1.45, 0.75, this.matNeonPurple);
+      this._addBarrier(5.6, 4.5, -36.6, 4.4, 1.45, 0.75, this.matNeonPurple);
+      this._addBarrier(-3.6, 4.5, -48.5, 0.75, 2.0, 3.2, this.matNeonCyan);
+      this._addBarrier(3.6, 4.5, -48.5, 0.75, 2.0, 3.2, this.matNeonCyan);
 
-      // Kładka Południowa: Z = +13 do +27 (górna powierzchnia dokładnie Y = 0.0)
-      this._addPlatform(0, -0.25, 20, 3.8, 0.5, 14, this.matTrim, this.matNeonCyan);
-      // Rampa Południowa: Z = +27 (Y = 0.0) -> Z = +36 (Y = 4.5) styka się idealnie z krawędzią Z = +36!
-      this._addRampZ(0, 0, 4.5, 31.5, 3.8, 9.0, 1, this.matTrim);
+      // Kładka Południowa: Z = +13 do +27 (Y = 0.0)
+      this._addPlatform(0, -0.25, 20, 4.2, 0.5, 14, this.matTrim, this.matNeonCyan);
+      this._addBarrier(-1.75, 0.0, 17.5, 0.35, 1.25, 3.4, this.matNeonCyan);
+      this._addBarrier(1.75, 0.0, 17.5, 0.35, 1.25, 3.4, this.matNeonCyan);
+      this._addBarrier(-1.75, 0.0, 23.0, 0.35, 1.25, 3.4, this.matNeonCyan);
+      this._addBarrier(1.75, 0.0, 23.0, 0.35, 1.25, 3.4, this.matNeonCyan);
+
+      // Rampa Południowa: Z = +27 (Y = 0.0) -> Z = +36 (Y = 4.5)
+      this._addRampZ(0, 0, 4.5, 31.5, 4.2, 9.0, 1, this.matTrim);
+
       // Platforma Południowa: Z = +36 do +52 (środek Z = +44, szerokość 22, wysokość Y = 4.5)
       this._addPlatform(0, 4.0, 44, 22, 1.0, 16, this.matDeckWing, this.matNeonPurple);
+      this._addCanopy(0, 4.5, 45.5, 11.4, 7.6, 4.1, this.matDeckWing, this.matNeonPurple);
+      this._addBarrier(-5.6, 4.5, 36.6, 4.4, 1.45, 0.75, this.matNeonPurple);
+      this._addBarrier(5.6, 4.5, 36.6, 4.4, 1.45, 0.75, this.matNeonPurple);
+      this._addBarrier(-3.6, 4.5, 48.5, 0.75, 2.0, 3.2, this.matNeonCyan);
+      this._addBarrier(3.6, 4.5, 48.5, 0.75, 2.0, 3.2, this.matNeonCyan);
 
       // =========================================================
       // 3. PLATFORMY SKRZYDŁOWE WSCHÓD I ZACHÓD (X = ±31, Y = 2.5)
       // =========================================================
       this._addPlatform(-31, 2.0, 0, 16, 1.0, 22, this.matDeckWing, this.matNeonCyan);
+      this._addCanopy(-31, 2.5, 0, 7.4, 12.6, 4.9, this.matDeckWing, this.matNeonCyan);
+      this._addBarrier(-23.6, 2.5, -6.4, 0.75, 1.75, 4.4, this.matNeonCyan);
+      this._addBarrier(-23.6, 2.5, 6.4, 0.75, 1.75, 4.4, this.matNeonCyan);
+      this._addBarrier(-38.4, 2.5, -6.4, 0.75, 1.75, 4.4, this.matNeonPurple);
+      this._addBarrier(-38.4, 2.5, 6.4, 0.75, 1.75, 4.4, this.matNeonPurple);
+
       this._addPlatform(31, 2.0, 0, 16, 1.0, 22, this.matDeckWing, this.matNeonCyan);
+      this._addCanopy(31, 2.5, 0, 7.4, 12.6, 4.9, this.matDeckWing, this.matNeonCyan);
+      this._addBarrier(23.6, 2.5, -6.4, 0.75, 1.75, 4.4, this.matNeonCyan);
+      this._addBarrier(23.6, 2.5, 6.4, 0.75, 1.75, 4.4, this.matNeonCyan);
+      this._addBarrier(38.4, 2.5, -6.4, 0.75, 1.75, 4.4, this.matNeonPurple);
+      this._addBarrier(38.4, 2.5, 6.4, 0.75, 1.75, 4.4, this.matNeonPurple);
 
       // =========================================================
-      // 4. NOWE PLATFORMY ZEWNĘTRZNE (ROZSZERZENIE ARENY DO 160x160)
+      // 4. PLATFORMY ZEWNĘTRZNE (BASTIONY I DALEKIE STACJE)
       // =========================================================
       // 4 Narożne Bastiony Orbitalne (Y = 5.5, w punktach ±48, ±48)
       this._addPlatform(-48, 5.0, -48, 14, 1.0, 14, this.matDeckWing, this.matNeonGold);
+      this._addPillar(-52.5, 5.5, -52.5, 1.2, 4.4, this.matNeonGold);
+      this._addBarrier(-41.6, 5.5, -44.2, 0.75, 1.7, 3.8, this.matNeonGold);
+      this._addBarrier(-44.2, 5.5, -41.6, 3.8, 1.7, 0.75, this.matNeonGold);
+
       this._addPlatform(48, 5.0, -48, 14, 1.0, 14, this.matDeckWing, this.matNeonGold);
+      this._addPillar(52.5, 5.5, -52.5, 1.2, 4.4, this.matNeonGold);
+      this._addBarrier(41.6, 5.5, -44.2, 0.75, 1.7, 3.8, this.matNeonGold);
+      this._addBarrier(44.2, 5.5, -41.6, 3.8, 1.7, 0.75, this.matNeonGold);
+
       this._addPlatform(-48, 5.0, 48, 14, 1.0, 14, this.matDeckWing, this.matNeonGold);
+      this._addPillar(-52.5, 5.5, 52.5, 1.2, 4.4, this.matNeonGold);
+      this._addBarrier(-41.6, 5.5, 44.2, 0.75, 1.7, 3.8, this.matNeonGold);
+      this._addBarrier(-44.2, 5.5, 41.6, 3.8, 1.7, 0.75, this.matNeonGold);
+
       this._addPlatform(48, 5.0, 48, 14, 1.0, 14, this.matDeckWing, this.matNeonGold);
+      this._addPillar(52.5, 5.5, 52.5, 1.2, 4.4, this.matNeonGold);
+      this._addBarrier(41.6, 5.5, 44.2, 0.75, 1.7, 3.8, this.matNeonGold);
+      this._addBarrier(44.2, 5.5, 41.6, 3.8, 1.7, 0.75, this.matNeonGold);
 
       // 2 Dalekie Stacje Przekaźnikowe (Zachód X = -62, Wschód X = +62, Y = 7.0)
       this._addPlatform(-62, 6.5, 0, 14, 1.0, 18, this.matDeckMain, this.matNeonPurple);
+      this._addCanopy(-63.2, 7.0, 0, 7.6, 10.4, 4.2, this.matDeckMain, this.matNeonPurple);
+      this._addBarrier(-59.6, 7.0, -5.6, 0.85, 1.9, 4.2, this.matNeonCyan);
+      this._addBarrier(-59.6, 7.0, 5.6, 0.85, 1.9, 4.2, this.matNeonCyan);
+
       this._addPlatform(62, 6.5, 0, 14, 1.0, 18, this.matDeckMain, this.matNeonPurple);
-      // Osłony na stacjach przekaźnikowych
-      this._addBox(-58, 7.8, 0, 1.0, 1.8, 5.0, this.matTrim);
-      this._addBox(58, 7.8, 0, 1.0, 1.8, 5.0, this.matTrim);
+      this._addCanopy(63.2, 7.0, 0, 7.6, 10.4, 4.2, this.matDeckMain, this.matNeonPurple);
+      this._addBarrier(59.6, 7.0, -5.6, 0.85, 1.9, 4.2, this.matNeonCyan);
+      this._addBarrier(59.6, 7.0, 5.6, 0.85, 1.9, 4.2, this.matNeonCyan);
 
       // =========================================================
       // 5. WYSOKA WYSPA QUAD DAMAGE (Y = 9.5, Z = -18.5)
       // =========================================================
       this._addPlatform(0, 9.0, -18.5, 8.5, 1.0, 8.5, this.matDeckMain, this.matNeonPurple);
       this._addVisualPlate(0, 9.52, -18.5, 3.8, 3.8, this._createRuneMat(1, 1));
+      this._addPillar(-3.2, 9.5, -15.3, 0.85, 3.6, this.matNeonPurple);
+      this._addPillar(3.2, 9.5, -15.3, 0.85, 3.6, this.matNeonPurple);
 
       // =========================================================
       // 6. SKOCZNIE ORBITALNE (WEWNĄTRZ PLATFORM, STRZAŁKA = KIERUNEK LOTU)
       // =========================================================
-      // Centrum -> Wyspa Quad Damage (Y = 0.0 -> Y = 9.5, Z = -6.5 -> Z = -18.5)
+      // Centrum -> Wyspa Quad Damage
       this._addJumpPad(0, 0.08, -6.5, 25.4, 0, -8.3, '#a84dff', '#e0aaff');
 
       // Centrum <-> Skrzydła Zachód / Wschód
@@ -162,7 +231,7 @@
       this._addJumpPad(43.2, 5.58, 48, 19.0, -25.6, -2.6, '#38d4ff', '#99ecff');
 
       // =========================================================
-      // 7. TELEPORTERY SLIPGATE (Północ <-> Południe oraz Daleki Zachód <-> Daleki Wschód)
+      // 7. TELEPORTERY SLIPGATE
       // =========================================================
       this._addTeleporter(0, 4.5, -49.5, new THREE.Vector3(0, 5.2, 41.0));
       this._addTeleporter(0, 4.5, 49.5, new THREE.Vector3(0, 5.2, -41.0));
@@ -182,7 +251,7 @@
       beaconCoords.forEach(([bx, by, bz, col]) => this._addBeacon(bx, by, bz, col));
 
       const barrelCoords = [
-        [-4.5, 0, -4.5], [4.5, 0, 4.5],
+        [-4.8, 0, -4.8], [4.8, 0, 4.8],
         [-30, 2.5, -7.5], [30, 2.5, 7.5],
         [0, 4.5, -40], [0, 4.5, 40],
         [-48, 5.5, -44], [48, 5.5, 44]
@@ -203,6 +272,60 @@
       this._addPickup('health', 50, new THREE.Vector3(48, 6.3, -51));
       this._addPickup('ammo', 30, new THREE.Vector3(-62, 7.8, 5.5));
       this._addPickup('ammo', 30, new THREE.Vector3(62, 7.8, -5.5));
+    }
+
+    // Słup orbitalny z cokołem, głowicą i świecącym pierścieniem energetycznym
+    _addPillar(x, baseY, z, size, height, trimMat) {
+      this._addBox(x, baseY + height / 2, z, size, height, size, this.matTrim);
+
+      const capW = size + 0.28;
+      const baseCap = new THREE.Mesh(new THREE.BoxGeometry(capW, 0.35, capW), this.matDeckMain);
+      baseCap.position.set(x, baseY + 0.175, z);
+      const topCap = new THREE.Mesh(new THREE.BoxGeometry(capW, 0.35, capW), this.matDeckMain);
+      topCap.position.set(x, baseY + height - 0.175, z);
+
+      const ring = new THREE.Mesh(new THREE.BoxGeometry(size + 0.1, 0.18, size + 0.1), trimMat);
+      ring.position.set(x, baseY + height * 0.55, z);
+
+      this.group.add(baseCap, topCap, ring);
+    }
+
+    // Bariera taktyczna z fundamentem i neonową listwą ostrzegawczą
+    _addBarrier(x, baseY, z, w, h, d, trimMat) {
+      this._addBox(x, baseY + h / 2, z, w, h, d, this.matTrim);
+
+      const stripe = new THREE.Mesh(new THREE.BoxGeometry(w + 0.06, 0.12, d + 0.06), trimMat);
+      stripe.position.set(x, baseY + h - 0.18, z);
+      this.group.add(stripe);
+    }
+
+    // Zadaszenie / daszek orbitalny na 4 narożnych słupach wsporczych
+    _addCanopy(x, baseY, z, w, d, clearanceY, roofMat, trimMat) {
+      const roofH = 0.38;
+      const roofCenterY = baseY + clearanceY + roofH / 2;
+
+      this._addBox(x, roofCenterY, z, w, roofH, d, roofMat);
+
+      const borderT = 0.16;
+      const topY = roofCenterY + roofH / 2 + 0.02;
+      const bN = new THREE.Mesh(new THREE.BoxGeometry(w, 0.05, borderT), trimMat);
+      bN.position.set(x, topY, z - d / 2 + borderT / 2);
+      const bS = new THREE.Mesh(new THREE.BoxGeometry(w, 0.05, borderT), trimMat);
+      bS.position.set(x, topY, z + d / 2 - borderT / 2);
+      const bW = new THREE.Mesh(new THREE.BoxGeometry(borderT, 0.05, d), trimMat);
+      bW.position.set(x - w / 2 + borderT / 2, topY, z);
+      const bE = new THREE.Mesh(new THREE.BoxGeometry(borderT, 0.05, d), trimMat);
+      bE.position.set(x + w / 2 - borderT / 2, topY, z);
+      this.group.add(bN, bS, bW, bE);
+
+      const postSize = 0.72;
+      const offX = w / 2 - postSize / 2 - 0.12;
+      const offZ = d / 2 - postSize / 2 - 0.12;
+      for (const sx of [-1, 1]) {
+        for (const sz of [-1, 1]) {
+          this._addPillar(x + sx * offX, baseY, z + sz * offZ, postSize, clearanceY, trimMat);
+        }
+      }
     }
 
     _createRuneMat(rx, ry) {
@@ -314,14 +437,12 @@
       const padGroup = new THREE.Group();
       padGroup.position.set(x, y, z);
 
-      // Podstawa cylindryczna
       const base = new THREE.Mesh(
         new THREE.CylinderGeometry(1.35, 1.5, 0.16, 20),
         new THREE.MeshStandardMaterial({ color: 0x1a2233, metalness: 0.7, roughness: 0.35 })
       );
       padGroup.add(base);
 
-      // Górny dysk ze strzałką zorientowaną ściśle wzdłuż lokalnej osi +Z
       const discGeo = new THREE.CircleGeometry(1.32, 20);
       discGeo.rotateX(-Math.PI / 2);
       discGeo.rotateY(Math.PI);
@@ -330,14 +451,12 @@
       padGroup.add(disc);
 
       if (!isVertical) {
-        // Grot 3D skierowany ściśle wzdłuż lokalnej osi +Z
         const tipGeo = new THREE.ConeGeometry(0.26, 0.5, 4);
         tipGeo.rotateX(Math.PI / 2);
         const tip = new THREE.Mesh(tipGeo, new THREE.MeshBasicMaterial({ color: arrowHex }));
         tip.position.set(0, 0.22, 1.25);
         padGroup.add(tip);
 
-        // Obrót całej trampoliny tak, aby lokalne +Z wskazywało dokładnie (boostX, boostZ)
         padGroup.rotation.y = Math.atan2(boostX, boostZ);
       }
 
@@ -437,8 +556,8 @@
 
       // Kładki + Rampy Północ / Południe
       ctx.fillStyle = '#38d4ff';
-      ctx.fillRect((half - 1.9) * scale, (half - 36) * scale, 3.8 * scale, 23 * scale);
-      ctx.fillRect((half - 1.9) * scale, (half + 13) * scale, 3.8 * scale, 23 * scale);
+      ctx.fillRect((half - 2.1) * scale, (half - 36) * scale, 4.2 * scale, 23 * scale);
+      ctx.fillRect((half - 2.1) * scale, (half + 13) * scale, 4.2 * scale, 23 * scale);
 
       // Platformy Północ / Południe (22x16)
       ctx.fillStyle = '#34285c';
