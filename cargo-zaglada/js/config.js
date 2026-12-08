@@ -10,13 +10,13 @@
       twierdza: {
         id: 'twierdza',
         name: 'Sektor CARGO — Twierdza Lawy',
-        minimapLabel: 'SEKTOR CARGO // TWIERDZA',
-        description: 'Wielopoziomowa twierdza 90×90 z jeziorem lawy, krużgankami, rampami i teleportem Slipgate.',
+        minimapLabel: 'SEKTOR CARGO // 160×160',
+        description: 'Rozległa twierdza 160×160 z jeziorem lawy, tunelami podziemnymi pod kalderą, kazamatami w murach i krużgankami.',
         skyType: 'hell',
         fogColor: 0x1f0d09,
-        fogDensity: 0.014,
-        mapSize: 96,
-        voidY: -10
+        fogDensity: 0.0085,
+        mapSize: 164,
+        voidY: -14
       },
       kosmos: {
         id: 'kosmos',
