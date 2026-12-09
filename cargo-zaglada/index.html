@@ -156,9 +156,9 @@
           </div>
 
           <div class="form-row">
-            <label for="input-brightness">Jasność obrazu: <span id="brightness-val">90%</span></label>
-            <input type="range" id="input-brightness" min="0.35" max="1.60" step="0.05" value="0.90"
-              oninput="document.getElementById('brightness-val').textContent = Math.round(this.value * 100) + '%'; document.getElementById('game-canvas').style.filter = 'brightness(' + this.value + ')'; localStorage.setItem('cargo_brightness', this.value); if (window.Quake && window.Quake.game && window.Quake.game.setBrightness) { window.Quake.game.setBrightness(this.value); }" />
+            <label for="input-light">Siła oświetlenia mapy: <span id="light-val">85%</span></label>
+            <input type="range" id="input-light" min="0.10" max="2.00" step="0.05" value="0.85"
+              oninput="document.getElementById('light-val').textContent = Math.round(this.value * 100) + '%'; if (window.Quake && window.Quake.game && window.Quake.game.setLightStrength) { window.Quake.game.setLightStrength(this.value); }" />
           </div>
 
           <div class="controls-hint">

@@ -4,6 +4,9 @@
   class Game {
     constructor() {
       this.canvas = document.getElementById('game-canvas');
+      if (this.canvas) {
+        this.canvas.style.filter = '';
+      }
       this.renderer = new THREE.WebGLRenderer({ canvas: this.canvas, antialias: true });
       this.renderer.setSize(window.innerWidth, window.innerHeight);
       this.renderer.shadowMap.enabled = true;
@@ -11,8 +14,8 @@
       this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
       this.renderer.toneMappingExposure = 1.0;
 
-      const savedBright = parseFloat(localStorage.getItem('cargo_brightness'));
-      this.brightness = Number.isFinite(savedBright) ? savedBright : 0.90;
+      const savedLight = parseFloat(localStorage.getItem('cargo_light_strength'));
+      this.lightStrength = Number.isFinite(savedLight) ? THREE.MathUtils.clamp(savedLight, 0.10, 2.00) : 0.85;
 
       this.scene = new THREE.Scene();
       this.scene.fog = new THREE.FogExp2(0x1f0d09, 0.014);
@@ -20,11 +23,15 @@
       this.camera = new THREE.PerspectiveCamera(78, window.innerWidth / window.innerHeight, 0.1, 360);
       this.scene.add(this.camera);
 
-      // Oświetlenie globalne
-      this.hemiLight = new THREE.HemisphereLight(0xffcca3, 0x3d2116, 0.95);
+      // Oświetlenie globalne (wartości bazowe zależne od mapy)
+      this.baseHemiIntensity = 0.95;
+      this.baseDirIntensity = 0.90;
+      this.mapLights = [];
+
+      this.hemiLight = new THREE.HemisphereLight(0xffcca3, 0x3d2116, this.baseHemiIntensity);
       this.scene.add(this.hemiLight);
 
-      this.dirLight = new THREE.DirectionalLight(0xffcf9e, 0.90);
+      this.dirLight = new THREE.DirectionalLight(0xffcf9e, this.baseDirIntensity);
       this.dirLight.position.set(38, 60, 28);
       this.dirLight.castShadow = true;
       this.dirLight.shadow.mapSize.set(1024, 1024);
@@ -133,23 +140,46 @@
       requestAnimationFrame((t) => this._loop(t));
     }
 
-    setBrightness(val) {
+    _collectMapLights() {
+      this.mapLights = [];
+      if (!this.map || !this.map.group) return;
+      this.map.group.traverse((obj) => {
+        if (obj.isLight) {
+          obj.userData.baseIntensity = obj.intensity;
+          this.mapLights.push(obj);
+        }
+      });
+    }
+
+    setLightStrength(val) {
       const parsed = parseFloat(val);
       if (!Number.isFinite(parsed)) return;
-      this.brightness = THREE.MathUtils.clamp(parsed, 0.35, 1.60);
-      if (this.canvas) {
-        this.canvas.style.filter = `brightness(${this.brightness})`;
+      this.lightStrength = THREE.MathUtils.clamp(parsed, 0.10, 2.00);
+
+      // Skalowanie świateł globalnych (HemisphereLight + DirectionalLight)
+      if (this.hemiLight) {
+        this.hemiLight.intensity = this.baseHemiIntensity * this.lightStrength;
       }
-      const label = document.getElementById('brightness-val');
+      if (this.dirLight) {
+        this.dirLight.intensity = this.baseDirIntensity * this.lightStrength;
+      }
+
+      // Skalowanie wszystkich świateł punktowych (PointLight) na aktualnej mapie
+      for (const light of this.mapLights) {
+        const base = typeof light.userData.baseIntensity === 'number' ? light.userData.baseIntensity : 1.0;
+        light.intensity = base * this.lightStrength;
+      }
+
+      const label = document.getElementById('light-val');
       if (label) {
-        label.textContent = Math.round(this.brightness * 100) + '%';
+        label.textContent = Math.round(this.lightStrength * 100) + '%';
       }
-      const slider = document.getElementById('input-brightness');
-      if (slider && slider.value !== this.brightness.toFixed(2)) {
-        slider.value = this.brightness.toFixed(2);
+      const slider = document.getElementById('input-light');
+      if (slider && slider.value !== this.lightStrength.toFixed(2)) {
+        slider.value = this.lightStrength.toFixed(2);
       }
       try {
-        localStorage.setItem('cargo_brightness', this.brightness.toFixed(2));
+        localStorage.setItem('cargo_light_strength', this.lightStrength.toFixed(2));
       } catch (e) {}
     }
 
@@ -375,20 +405,19 @@
       if (cfg.skyType === 'space') {
         this.hemiLight.color.setHex(0xb8d8ff);
         this.hemiLight.groundColor.setHex(0x2a3e6b);
-        this.hemiLight.intensity = 1.25;
-        this.dirLight.intensity = 0.95;
+        this.baseHemiIntensity = 1.25;
+        this.baseDirIntensity = 0.95;
       } else if (cfg.skyType === 'blokowisko') {
         this.hemiLight.color.setHex(0xc4d6eb);
         this.hemiLight.groundColor.setHex(0x363b42);
-        this.hemiLight.intensity = 1.05;
-        this.dirLight.intensity = 0.85;
+        this.baseHemiIntensity = 1.05;
+        this.baseDirIntensity = 0.85;
       } else {
         this.hemiLight.color.setHex(0xffcca3);
         this.hemiLight.groundColor.setHex(0x3d2116);
-        this.hemiLight.intensity = 0.95;
-        this.dirLight.intensity = 0.90;
+        this.baseHemiIntensity = 0.95;
+        this.baseDirIntensity = 0.90;
       }
-      this.setBrightness(this.brightness);
 
       if (cfg.id === 'kosmos') {
         this.map = new Quake.MapKosmos(this.scene, this.tex);
@@ -398,6 +427,10 @@
         this.map = new Quake.MapTwierdza(this.scene, this.tex);
       }
       this.map.build();
+
+      // Zbierz wszystkie światła punktowe na nowej mapie i zastosuj aktualną moc z suwaka
+      this._collectMapLights();
+      this.setLightStrength(this.lightStrength);
 
       this.physics.map = this.map;
       this.enemies.map = this.map;
@@ -428,7 +461,7 @@
         picker.appendChild(sw);
       });
 
-      this.setBrightness(this.brightness);
+      this.setLightStrength(this.lightStrength);
     }
 
     _bindEvents() {
@@ -512,10 +545,10 @@
         document.getElementById('sens-val').textContent = this.sensitivity.toFixed(1);
       });
 
-      const brightSlider = document.getElementById('input-brightness');
-      if (brightSlider) {
-        brightSlider.addEventListener('input', (e) => this.setBrightness(e.target.value));
-        brightSlider.addEventListener('change', (e) => this.setBrightness(e.target.value));
+      const lightSlider = document.getElementById('input-light');
+      if (lightSlider) {
+        lightSlider.addEventListener('input', (e) => this.setLightStrength(e.target.value));
+        lightSlider.addEventListener('change', (e) => this.setLightStrength(e.target.value));
       }
 
       document.getElementById('select-quality').addEventListener('change', (e) => {
@@ -996,7 +1029,21 @@
       this.lastTime = now;
       const elapsed = now / 1000;
 
-      if (this.map) this.map.update(dt, elapsed);
+      if (this.map) {
+        this.map.update(dt, elapsed);
+        // Zachowaj mnożnik siły oświetlenia również dla migoczących pochodni i latarń
+        if (this.map.torchLights) {
+          for (const t of this.map.torchLights) {
+            if (t.light) t.light.intensity *= this.lightStrength;
+          }
+        }
+        if (this.map.neonLights) {
+          for (const n of this.map.neonLights) {
+            if (n.light) n.light.intensity *= this.lightStrength;
+          }
+        }
+      }
+
       this._updateAtmosphere(dt, elapsed);
       this.particles.update(dt);
 
