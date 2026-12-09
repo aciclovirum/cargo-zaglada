@@ -206,7 +206,7 @@
         this.atmosphere = null;
       }
 
-      const isSpace = skyType === 'space';
+      const isSpace = skyType === 'space' || skyType === 'blokowisko';
       const count = isSpace ? 460 : 400;
       const positions = new Float32Array(count * 3);
       const colors = new Float32Array(count * 3);
@@ -347,16 +347,28 @@
       if (cfg.skyType === 'space') {
         this.hemiLight.color.setHex(0xb8d8ff);
         this.hemiLight.groundColor.setHex(0x2a3e6b);
-        this.hemiLight.intensity = 1.25;
+        this.baseHemiIntensity = 1.25;
+        this.baseDirIntensity = 0.95;
+      } else if (cfg.skyType === 'blokowisko') {
+        this.hemiLight.color.setHex(0xc4d6eb);
+        this.hemiLight.groundColor.setHex(0x363b42);
+        this.baseHemiIntensity = 1.05;
+        this.baseDirIntensity = 0.85;
       } else {
         this.hemiLight.color.setHex(0xffcca3);
         this.hemiLight.groundColor.setHex(0x3d2116);
-        this.hemiLight.intensity = 0.95;
+        this.baseHemiIntensity = 0.95;
+        this.baseDirIntensity = 0.90;
       }
+      this.setBrightness(this.brightness);
 
-      this.map = cfg.id === 'kosmos'
-        ? new Quake.MapKosmos(this.scene, this.tex)
-        : new Quake.MapTwierdza(this.scene, this.tex);
+      if (cfg.id === 'kosmos') {
+        this.map = new Quake.MapKosmos(this.scene, this.tex);
+      } else if (cfg.id === 'blokowisko') {
+        this.map = new Quake.MapBlokowisko(this.scene, this.tex);
+      } else {
+        this.map = new Quake.MapTwierdza(this.scene, this.tex);
+      }
       this.map.build();
 
       this.physics.map = this.map;

@@ -689,7 +689,37 @@
           const alpha = 0.55 + this._hash(i, 4, 33) * 0.45;
           ctx.fillStyle = i % 5 === 0 ? `rgba(165, 228, 255, ${alpha})` : `rgba(255, 252, 245, ${alpha})`;
           ctx.fillRect(sx, sy, sr, sr);
+        }  
+      } else if (skyType === 'blokowisko') {
+        const grad = ctx.createLinearGradient(0, 0, 0, 256);
+        grad.addColorStop(0.0, '#121824');
+        grad.addColorStop(0.28, '#232e42');
+        grad.addColorStop(0.48, '#3f4959');
+        grad.addColorStop(0.58, '#5e5550');
+        grad.addColorStop(1.0, '#1a2029');
+        ctx.fillStyle = grad;
+        ctx.fillRect(0, 0, 512, 256);
+
+        // Blady księżyc za chmurami
+        const moon = ctx.createRadialGradient(165, 58, 4, 165, 58, 42);
+        moon.addColorStop(0, 'rgba(230, 240, 255, 0.85)');
+        moon.addColorStop(0.4, 'rgba(170, 195, 225, 0.35)');
+        moon.addColorStop(1, 'rgba(170, 195, 225, 0)');
+        ctx.fillStyle = moon;
+        ctx.beginPath(); ctx.arc(165, 58, 42, 0, Math.PI * 2); ctx.fill();
+
+        // Warstwy wieczornych chmur nad blokami
+        for (let i = 0; i < 46; i++) {
+          const cx = this._hash(i, 1, 83) * 512;
+          const cy = 14 + this._hash(i, 2, 83) * 116;
+          const cr = 22 + this._hash(i, 3, 83) * 48;
+          const cGrad = ctx.createRadialGradient(cx, cy, 2, cx, cy, cr);
+          cGrad.addColorStop(0, i % 2 === 0 ? 'rgba(95, 108, 128, 0.34)' : 'rgba(22, 28, 38, 0.38)');
+          cGrad.addColorStop(1, 'rgba(40, 48, 60, 0)');
+          ctx.fillStyle = cGrad;
+          ctx.beginPath(); ctx.arc(cx, cy, cr, 0, Math.PI * 2); ctx.fill();
         }
+
       } else {
         const grad = ctx.createLinearGradient(0, 0, 0, 256);
         grad.addColorStop(0.0, '#36110a');
@@ -735,6 +765,327 @@
         new THREE.MeshBasicMaterial({ map: tex, side: THREE.BackSide, fog: false })
       );
       return dome;
+    }
+    // =========================================================
+    // 9. WIELKA PŁYTA (PREFABRYKATY BETONOWE PBR)
+    // =========================================================
+    getPrefabWallTextures(rx = 1, ry = 1) {
+      const key = `prefab_${rx}_${ry}`;
+      if (this._cache.has(key)) return this._cache.get(key);
+
+      const size = 256;
+      const cAlb = this._makeCanvas(size, size);
+      const cBmp = this._makeCanvas(size, size);
+      const cRgh = this._makeCanvas(size, size);
+      const cMet = this._makeCanvas(size, size);
+      const ctxA = cAlb.getContext('2d');
+      const ctxB = cBmp.getContext('2d');
+      const ctxR = cRgh.getContext('2d');
+      const ctxM = cMet.getContext('2d');
+
+      ctxA.fillStyle = '#33373d'; ctxA.fillRect(0, 0, size, size);
+      ctxB.fillStyle = '#202020'; ctxB.fillRect(0, 0, size, size);
+      ctxR.fillStyle = '#e8e8e8'; ctxR.fillRect(0, 0, size, size);
+      ctxM.fillStyle = '#0c0c0c'; ctxM.fillRect(0, 0, size, size);
+
+      const pw = size / 2, ph = size / 2;
+      for (let r = 0; r < 2; r++) {
+        for (let c = 0; c < 2; c++) {
+          const x = c * pw + 4, y = r * ph + 4, w = pw - 8, h = ph - 8;
+          const rnd = this._hash(c + 5, r + 9, 13);
+          const base = Math.round(118 + rnd * 22);
+          ctxA.fillStyle = `rgb(${base},${base + 2},${base + 5})`;
+          ctxA.fillRect(x, y, w, h);
+          ctxB.fillStyle = '#bcbcbc'; ctxB.fillRect(x, y, w, h);
+          ctxR.fillStyle = '#c8c8c8'; ctxR.fillRect(x, y, w, h);
+          ctxM.fillStyle = '#121212'; ctxM.fillRect(x, y, w, h);
+
+          // Zacieki deszczowe od łączeń płyt
+          const streakGrad = ctxA.createLinearGradient(0, y, 0, y + 34);
+          streakGrad.addColorStop(0, 'rgba(28, 32, 36, 0.36)');
+          streakGrad.addColorStop(1, 'rgba(28, 32, 36, 0)');
+          ctxA.fillStyle = streakGrad;
+          ctxA.fillRect(x, y, w, 34);
+
+          ctxA.fillStyle = 'rgba(240, 245, 255, 0.14)'; ctxA.fillRect(x, y, w, 2);
+          ctxA.fillStyle = 'rgba(15, 18, 22, 0.28)'; ctxA.fillRect(x, y + h - 3, w, 3);
+        }
+      }
+
+      for (let i = 0; i < 1400; i++) {
+        const px = this._hash(i, 1, 21) * size;
+        const py = this._hash(i, 2, 21) * size;
+        const sz = 1 + this._hash(i, 3, 21) * 2.6;
+        const dark = this._hash(i, 4, 21) > 0.48;
+        ctxA.fillStyle = dark ? 'rgba(32, 35, 40, 0.18)' : 'rgba(220, 225, 232, 0.12)';
+        ctxA.fillRect(px, py, sz, sz);
+        ctxB.fillStyle = dark ? 'rgba(65, 65, 65, 0.24)' : 'rgba(230, 230, 230, 0.2)';
+        ctxB.fillRect(px, py, sz, sz);
+      }
+
+      const res = {
+        map: this._wrapTexture(cAlb, rx, ry),
+        bumpMap: this._wrapTexture(cBmp, rx, ry),
+        roughnessMap: this._wrapTexture(cRgh, rx, ry),
+        metalnessMap: this._wrapTexture(cMet, rx, ry)
+      };
+      this._cache.set(key, res);
+      return res;
+    }
+
+    // =========================================================
+    // 10. SUROWY BETON SZALUNKOWY PBR
+    // =========================================================
+    getConcreteTextures(rx = 1, ry = 1) {
+      const key = `concrete_${rx}_${ry}`;
+      if (this._cache.has(key)) return this._cache.get(key);
+
+      const size = 256;
+      const cAlb = this._makeCanvas(size, size);
+      const cBmp = this._makeCanvas(size, size);
+      const cRgh = this._makeCanvas(size, size);
+      const cMet = this._makeCanvas(size, size);
+      const ctxA = cAlb.getContext('2d');
+      const ctxB = cBmp.getContext('2d');
+      const ctxR = cRgh.getContext('2d');
+      const ctxM = cMet.getContext('2d');
+
+      ctxA.fillStyle = '#6f747a'; ctxA.fillRect(0, 0, size, size);
+      ctxB.fillStyle = '#a0a0a0'; ctxB.fillRect(0, 0, size, size);
+      ctxR.fillStyle = '#d6d6d6'; ctxR.fillRect(0, 0, size, size);
+      ctxM.fillStyle = '#101010'; ctxM.fillRect(0, 0, size, size);
+
+      for (let y = 0; y < size; y += 32) {
+        ctxA.fillStyle = 'rgba(25, 28, 32, 0.22)'; ctxA.fillRect(0, y, size, 2);
+        ctxB.fillStyle = '#525252'; ctxB.fillRect(0, y, size, 2);
+      }
+      for (const hx of [48, 128, 208]) {
+        for (const hy of [48, 176]) {
+          ctxA.fillStyle = '#383c42';
+          ctxA.beginPath(); ctxA.arc(hx, hy, 3.2, 0, Math.PI * 2); ctxA.fill();
+          ctxB.fillStyle = '#181818';
+          ctxB.beginPath(); ctxB.arc(hx, hy, 3.2, 0, Math.PI * 2); ctxB.fill();
+        }
+      }
+      for (let i = 0; i < 1200; i++) {
+        const px = this._hash(i, 1, 29) * size;
+        const py = this._hash(i, 2, 29) * size;
+        const sz = 1 + this._hash(i, 3, 29) * 3;
+        ctxA.fillStyle = this._hash(i, 4, 29) > 0.5 ? 'rgba(24,26,30,0.16)' : 'rgba(215,220,225,0.1)';
+        ctxA.fillRect(px, py, sz, sz);
+      }
+
+      const res = {
+        map: this._wrapTexture(cAlb, rx, ry),
+        bumpMap: this._wrapTexture(cBmp, rx, ry),
+        roughnessMap: this._wrapTexture(cRgh, rx, ry),
+        metalnessMap: this._wrapTexture(cMet, rx, ry)
+      };
+      this._cache.set(key, res);
+      return res;
+    }
+
+    // =========================================================
+    // 11. ASFALT I PŁYTY CHODNIKOWE PODWÓRKA PBR
+    // =========================================================
+    getAsphaltTextures(rx = 1, ry = 1) {
+      const key = `asphalt_${rx}_${ry}`;
+      if (this._cache.has(key)) return this._cache.get(key);
+
+      const size = 256;
+      const cAlb = this._makeCanvas(size, size);
+      const cBmp = this._makeCanvas(size, size);
+      const cRgh = this._makeCanvas(size, size);
+      const cMet = this._makeCanvas(size, size);
+      const ctxA = cAlb.getContext('2d');
+      const ctxB = cBmp.getContext('2d');
+      const ctxR = cRgh.getContext('2d');
+      const ctxM = cMet.getContext('2d');
+
+      ctxA.fillStyle = '#3f434a'; ctxA.fillRect(0, 0, size, size);
+      ctxB.fillStyle = '#8a8a8a'; ctxB.fillRect(0, 0, size, size);
+      ctxR.fillStyle = '#dedede'; ctxR.fillRect(0, 0, size, size);
+      ctxM.fillStyle = '#0c0c0c'; ctxM.fillRect(0, 0, size, size);
+
+      ctxA.strokeStyle = 'rgba(22, 24, 28, 0.55)'; ctxA.lineWidth = 2;
+      ctxB.strokeStyle = '#303030'; ctxB.lineWidth = 2;
+      for (let g = 0; g <= size; g += 64) {
+        ctxA.beginPath(); ctxA.moveTo(g, 0); ctxA.lineTo(g, size); ctxA.stroke();
+        ctxA.beginPath(); ctxA.moveTo(0, g); ctxA.lineTo(size, g); ctxA.stroke();
+        ctxB.beginPath(); ctxB.moveTo(g, 0); ctxB.lineTo(g, size); ctxB.stroke();
+        ctxB.beginPath(); ctxB.moveTo(0, g); ctxB.lineTo(size, g); ctxB.stroke();
+      }
+      for (let i = 0; i < 1800; i++) {
+        const px = this._hash(i, 1, 37) * size;
+        const py = this._hash(i, 2, 37) * size;
+        const sz = 1 + this._hash(i, 3, 37) * 2.5;
+        ctxA.fillStyle = this._hash(i, 4, 37) > 0.5 ? 'rgba(18,20,24,0.22)' : 'rgba(155,162,172,0.14)';
+        ctxA.fillRect(px, py, sz, sz);
+      }
+
+      const res = {
+        map: this._wrapTexture(cAlb, rx, ry),
+        bumpMap: this._wrapTexture(cBmp, rx, ry),
+        roughnessMap: this._wrapTexture(cRgh, rx, ry),
+        metalnessMap: this._wrapTexture(cMet, rx, ry)
+      };
+      this._cache.set(key, res);
+      return res;
+    }
+
+    // =========================================================
+    // 12. BLACHA FALISTA (GARAŻE I WIATA) PBR
+    // =========================================================
+    getCorrugatedMetalTextures(rx = 1, ry = 1) {
+      const key = `corrugated_${rx}_${ry}`;
+      if (this._cache.has(key)) return this._cache.get(key);
+
+      const size = 256;
+      const cAlb = this._makeCanvas(size, size);
+      const cBmp = this._makeCanvas(size, size);
+      const cRgh = this._makeCanvas(size, size);
+      const cMet = this._makeCanvas(size, size);
+      const ctxA = cAlb.getContext('2d');
+      const ctxB = cBmp.getContext('2d');
+      const ctxR = cRgh.getContext('2d');
+      const ctxM = cMet.getContext('2d');
+
+      for (let x = 0; x < size; x++) {
+        const wave = Math.sin((x / 16) * Math.PI * 2);
+        const shade = Math.round(92 + wave * 28);
+        ctxA.fillStyle = `rgb(${shade},${shade + 4},${shade + 10})`;
+        ctxA.fillRect(x, 0, 1, size);
+        const bmp = Math.round(128 + wave * 95);
+        ctxB.fillStyle = `rgb(${bmp},${bmp},${bmp})`;
+        ctxB.fillRect(x, 0, 1, size);
+        const rgh = Math.round(95 - wave * 22);
+        ctxR.fillStyle = `rgb(${rgh},${rgh},${rgh})`;
+        ctxR.fillRect(x, 0, 1, size);
+        ctxM.fillStyle = '#4c4c4c';
+        ctxM.fillRect(x, 0, 1, size);
+      }
+      for (let i = 0; i < 40; i++) {
+        const rxp = this._hash(i, 1, 61) * size;
+        const ryp = 130 + this._hash(i, 2, 61) * 126;
+        const rr = 6 + this._hash(i, 3, 61) * 18;
+        ctxA.fillStyle = 'rgba(130, 58, 24, 0.24)';
+        ctxA.beginPath(); ctxA.arc(rxp, ryp, rr, 0, Math.PI * 2); ctxA.fill();
+        ctxR.fillStyle = 'rgba(225, 225, 225, 0.45)';
+        ctxR.beginPath(); ctxR.arc(rxp, ryp, rr, 0, Math.PI * 2); ctxR.fill();
+      }
+
+      const res = {
+        map: this._wrapTexture(cAlb, rx, ry),
+        bumpMap: this._wrapTexture(cBmp, rx, ry),
+        roughnessMap: this._wrapTexture(cRgh, rx, ry),
+        metalnessMap: this._wrapTexture(cMet, rx, ry)
+      };
+      this._cache.set(key, res);
+      return res;
+    }
+
+    // =========================================================
+    // 13. LUKSFERY KLATEK SCHODOWYCH
+    // =========================================================
+    getGlassBlockTextures(rx = 1, ry = 1) {
+      const key = `glassblock_${rx}_${ry}`;
+      if (this._cache.has(key)) return this._cache.get(key);
+
+      const size = 256;
+      const cAlb = this._makeCanvas(size, size);
+      const cEmi = this._makeCanvas(size, size);
+      const cBmp = this._makeCanvas(size, size);
+      const ctxA = cAlb.getContext('2d');
+      const ctxE = cEmi.getContext('2d');
+      const ctxB = cBmp.getContext('2d');
+
+      ctxA.fillStyle = '#323a3d'; ctxA.fillRect(0, 0, size, size);
+      ctxE.fillStyle = '#000000'; ctxE.fillRect(0, 0, size, size);
+      ctxB.fillStyle = '#252525'; ctxB.fillRect(0, 0, size, size);
+
+      for (let gx = 0; gx < size; gx += 64) {
+        for (let gy = 0; gy < size; gy += 64) {
+          const grad = ctxA.createRadialGradient(gx + 32, gy + 32, 4, gx + 32, gy + 32, 30);
+          grad.addColorStop(0, '#a8efe0');
+          grad.addColorStop(0.65, '#4b9c8e');
+          grad.addColorStop(1, '#2a5952');
+          ctxA.fillStyle = grad;
+          ctxA.fillRect(gx + 4, gy + 4, 56, 56);
+
+          const eGrad = ctxE.createRadialGradient(gx + 32, gy + 32, 2, gx + 32, gy + 32, 28);
+          eGrad.addColorStop(0, '#9cf5e6');
+          eGrad.addColorStop(1, '#1a4a44');
+          ctxE.fillStyle = eGrad;
+          ctxE.fillRect(gx + 6, gy + 6, 52, 52);
+
+          ctxB.fillStyle = '#d4d4d4';
+          ctxB.fillRect(gx + 5, gy + 5, 54, 54);
+        }
+      }
+
+      const res = {
+        map: this._wrapTexture(cAlb, rx, ry),
+        emissiveMap: this._wrapTexture(cEmi, rx, ry),
+        bumpMap: this._wrapTexture(cBmp, rx, ry)
+      };
+      this._cache.set(key, res);
+      return res;
+    }
+
+    // =========================================================
+    // 14. DESKI KOMÓREK LOKATORSKICH W PIWNICACH
+    // =========================================================
+    getWoodSlatTexture(rx = 1, ry = 1) {
+      const key = `woodslat_${rx}_${ry}`;
+      if (this._cache.has(key)) return this._cache.get(key);
+
+      const size = 256;
+      const cAlb = this._makeCanvas(size, size);
+      const cBmp = this._makeCanvas(size, size);
+      const ctxA = cAlb.getContext('2d');
+      const ctxB = cBmp.getContext('2d');
+
+      ctxA.fillStyle = '#181410'; ctxA.fillRect(0, 0, size, size);
+      ctxB.fillStyle = '#101010'; ctxB.fillRect(0, 0, size, size);
+
+      for (let x = 2; x < size; x += 28) {
+        const rnd = this._hash(x, 3, 73);
+        ctxA.fillStyle = `rgb(${Math.round(92 + rnd * 26)},${Math.round(66 + rnd * 18)},${Math.round(42 + rnd * 12)})`;
+        ctxA.fillRect(x, 0, 21, size);
+        ctxB.fillStyle = '#c8c8c8';
+        ctxB.fillRect(x, 0, 21, size);
+      }
+      ctxA.fillStyle = '#5c422c'; ctxA.fillRect(0, 114, size, 24);
+      ctxB.fillStyle = '#efefef'; ctxB.fillRect(0, 114, size, 24);
+
+      const res = {
+        map: this._wrapTexture(cAlb, rx, ry),
+        bumpMap: this._wrapTexture(cBmp, rx, ry)
+      };
+      this._cache.set(key, res);
+      return res;
+    }
+
+    // =========================================================
+    // 15. TABLICZKI SZABLONOWE (KLATKA A-D, RUCH, SCHRON, WĘZEŁ C.O.)
+    // =========================================================
+    getStencilSignTexture(text, bgHex = '#1e2733', fgHex = '#eef4fa', borderHex = '#d9862b') {
+      const key = `sign_${text}_${bgHex}_${fgHex}_${borderHex}`;
+      if (this._cache.has(key)) return this._cache.get(key);
+
+      const c = this._makeCanvas(256, 96);
+      const ctx = c.getContext('2d');
+      ctx.fillStyle = bgHex; ctx.fillRect(0, 0, 256, 96);
+      ctx.strokeStyle = borderHex; ctx.lineWidth = 8; ctx.strokeRect(6, 6, 244, 84);
+      ctx.fillStyle = fgHex;
+      ctx.font = text.length > 10 ? 'bold 24px monospace' : 'bold 34px monospace';
+      ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.fillText(text, 128, 50);
+
+      const tex = new THREE.CanvasTexture(c);
+      tex.needsUpdate = true;
+      this._cache.set(key, tex);
+      return tex;
     }
   }
 

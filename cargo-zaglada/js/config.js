@@ -28,6 +28,17 @@
         fogDensity: 0.0032,
         mapSize: 164,
         voidY: -16
+      },
+      blokowisko: {
+        id: 'blokowisko',
+        name: 'Osiedle Beton (Wielka Płyta)',
+        description: 'Brutalistyczne blokowisko (160×160): 4 bloki z wielkiej płyty, po 1 dostępnym balkonie w każdym bloku, dachy z łącznikami, podwórko z fontanną, kioskiem RUCH i blaszakami oraz sieć piwnic C.O.',
+        minimapLabel: 'OSIEDLE BETON — 160×160',
+        mapSize: 160,
+        voidY: -18,
+        skyType: 'blokowisko',
+        fogColor: 0x1e2530,
+        fogDensity: 0.011
       }
     },
 
