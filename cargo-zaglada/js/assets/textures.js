@@ -72,7 +72,6 @@
           const bh = rowH - pad * 2;
           const rnd = this._hash(c + 10, r + 20, 3);
 
-          // Wyraźny, czytelny odcień kamienia fortecznego
           const shade = Math.round(98 + rnd * 32);
           const red = shade + 18;
           const green = shade + 6;
@@ -88,7 +87,6 @@
           ctxR.fillStyle = `rgb(${roughVal},${roughVal},${roughVal})`;
           ctxR.fillRect(bx + pad, by + pad, bw, bh);
 
-          // Niska metaliczność (ok. 0.06 - 0.12), aby zachować pełne oświetlenie rozproszone
           const metVal = Math.round(14 + rnd * 16);
           ctxM.fillStyle = `rgb(${metVal},${metVal},${metVal})`;
           ctxM.fillRect(bx + pad, by + pad, bw, bh);
@@ -153,7 +151,6 @@
       const ctxR = cRgh.getContext('2d');
       const ctxM = cMet.getContext('2d');
 
-      // Szczeliny między płytami
       ctxA.fillStyle = '#282e38';
       ctxA.fillRect(0, 0, size, size);
       ctxB.fillStyle = '#282828';
@@ -181,14 +178,12 @@
         ctxB.fillStyle = '#bdbdbd';
         ctxB.fillRect(px, py, pw, ph);
 
-        // Zbalansowana chropowatość (0.38) i metaliczność (0.28) — odbija błyski, nie przyciemnia sceny
         ctxR.fillStyle = '#626262';
         ctxR.fillRect(px, py, pw, ph);
 
         ctxM.fillStyle = '#484848';
         ctxM.fillRect(px, py, pw, ph);
 
-        // Poziome rysy szczotkowania metalu
         for (let s = 0; s < 45; s++) {
           const sy = py + this._hash(s, idx, 11) * ph;
           ctxA.fillStyle = 'rgba(255,255,255,0.08)';
@@ -197,7 +192,6 @@
           ctxR.fillRect(px + 4, sy, pw - 8, 1.5);
         }
 
-        // Nity narożne
         const rivets = [
           [px + 10, py + 10],
           [px + pw - 10, py + 10],
@@ -227,7 +221,6 @@
         }
       });
 
-      // Ślady użytkowania
       for (let i = 0; i < 36; i++) {
         const wx = this._hash(i, 5, 19) * size;
         const wy = this._hash(i, 6, 19) * size;
@@ -271,7 +264,6 @@
       const ctxR = cRgh.getContext('2d');
       const ctxM = cMet.getContext('2d');
 
-      // Jasny, dobrze widoczny kompozyt orbitalny
       ctxA.fillStyle = '#293a59';
       ctxA.fillRect(0, 0, size, size);
       ctxB.fillStyle = '#707070';
@@ -281,7 +273,6 @@
       ctxM.fillStyle = '#363636';
       ctxM.fillRect(0, 0, size, size);
 
-      // Siatka kratownicy technicznej
       ctxA.strokeStyle = '#172236';
       ctxA.lineWidth = 3;
       ctxB.strokeStyle = '#242424';
@@ -298,7 +289,6 @@
         ctxR.beginPath(); ctxR.moveTo(0, g); ctxR.lineTo(size, g); ctxR.stroke();
       }
 
-      // Wypukłe płyty pokładowe z jasnym obramowaniem i żebrami
       for (let gx = 0; gx < 4; gx++) {
         for (let gy = 0; gy < 4; gy++) {
           const x = gx * 64 + 6;
@@ -310,7 +300,6 @@
           ctxB.fillStyle = '#b8b8b8';
           ctxB.fillRect(x, y, w, w);
 
-          // Jasne, kontrastowe obramowanie płyty
           ctxA.strokeStyle = '#6389c7';
           ctxA.lineWidth = 1.8;
           ctxA.strokeRect(x + 1, y + 1, w - 2, w - 2);
@@ -318,11 +307,9 @@
           ctxR.fillStyle = '#585858';
           ctxR.fillRect(x, y, w, w);
 
-          // Metaliczność ~0.26 zachowuje pełną czytelność w kosmosie bez environment map
           ctxM.fillStyle = '#444444';
           ctxM.fillRect(x, y, w, w);
 
-          // Żeberka antypoślizgowe na środku płyty
           ctxA.fillStyle = '#5272ab';
           ctxB.fillStyle = '#efefef';
           ctxR.fillStyle = '#343434';
@@ -345,10 +332,10 @@
     }
 
     // =========================================================
-    // 4. ŚCIANY I FILARY RUNICZNE PBR (Albedo + Emissive + Bump + Roughness)
+    // 4. LOGO / RUNA QUAKE W KOLORZE FIOLETOWYM (Półksiężyc + Kolec)
     // =========================================================
     getRuneWallTexture() {
-      const key = 'rune_wall_pbr';
+      const key = 'rune_wall_purple_logo';
       if (this._cache.has(key)) return this._cache.get(key);
 
       const size = 256;
@@ -362,56 +349,73 @@
       const ctxB = cBmp.getContext('2d');
       const ctxR = cRgh.getContext('2d');
 
-      ctxA.fillStyle = '#342940';
+      // Ciemny fioletowo-obsydianowy kamień bazowy
+      ctxA.fillStyle = '#241830';
       ctxA.fillRect(0, 0, size, size);
       ctxE.fillStyle = '#000000';
       ctxE.fillRect(0, 0, size, size);
-      ctxB.fillStyle = '#969696';
+      ctxB.fillStyle = '#909090';
       ctxB.fillRect(0, 0, size, size);
-      ctxR.fillStyle = '#888888';
+      ctxR.fillStyle = '#828282';
       ctxR.fillRect(0, 0, size, size);
 
-      ctxA.strokeStyle = '#5a486e';
+      // Subtelna faktura kamienia
+      for (let i = 0; i < 650; i++) {
+        const px = this._hash(i, 1, 41) * size;
+        const py = this._hash(i, 2, 41) * size;
+        const sz = 1 + this._hash(i, 3, 41) * 3;
+        ctxA.fillStyle = this._hash(i, 4, 41) > 0.5 ? 'rgba(14, 8, 22, 0.25)' : 'rgba(120, 75, 165, 0.08)';
+        ctxA.fillRect(px, py, sz, sz);
+      }
+
+      // Ramka płyty
+      ctxA.strokeStyle = '#4e2f6b';
       ctxA.lineWidth = 8;
       ctxA.strokeRect(8, 8, size - 16, size - 16);
-      ctxB.strokeStyle = '#d0d0d0';
+      ctxB.strokeStyle = '#d4d4d4';
       ctxB.lineWidth = 8;
       ctxB.strokeRect(8, 8, size - 16, size - 16);
 
-      const drawRuneGlyphs = (ctx, strokeStyle, lineWidth, glowBlur = 0) => {
+      // Klasyczny kształt logo Quake: rogaty półksiężyc otwarty ku górze + pionowy kolec przebijający środek
+      const drawPurpleLogo = (ctx, fillStyle, glowColor = null, glowBlur = 0) => {
         ctx.save();
-        ctx.strokeStyle = strokeStyle;
-        ctx.lineWidth = lineWidth;
-        ctx.lineCap = 'round';
-        ctx.lineJoin = 'round';
-        if (glowBlur > 0) {
-          ctx.shadowColor = strokeStyle;
+        ctx.fillStyle = fillStyle;
+        if (glowColor && glowBlur > 0) {
+          ctx.shadowColor = glowColor;
           ctx.shadowBlur = glowBlur;
         }
 
+        // 1. Rogaty półksiężyc (U-arc)
+        const startAng = -0.30 * Math.PI;
+        const endAng = 1.30 * Math.PI;
         ctx.beginPath();
-        ctx.arc(128, 128, 74, 0, Math.PI * 2);
-        ctx.stroke();
+        ctx.arc(128, 122, 76, startAng, endAng, false);
+        ctx.arc(128, 111, 55, endAng, startAng, true);
+        ctx.closePath();
+        ctx.fill();
 
+        // 2. Pionowy kolec / sztylet przebijający dół półksiężyca
         ctx.beginPath();
-        ctx.moveTo(128, 44);
-        ctx.lineTo(128, 212);
-        ctx.moveTo(86, 86);
-        ctx.lineTo(128, 56);
-        ctx.lineTo(170, 86);
-        ctx.moveTo(86, 170);
-        ctx.lineTo(128, 200);
-        ctx.lineTo(170, 170);
-        ctx.moveTo(76, 128);
-        ctx.lineTo(180, 128);
-        ctx.stroke();
+        ctx.moveTo(128, 28);
+        ctx.lineTo(138, 48);
+        ctx.lineTo(148, 54);
+        ctx.lineTo(136, 62);
+        ctx.lineTo(134, 182);
+        ctx.lineTo(128, 232);
+        ctx.lineTo(122, 182);
+        ctx.lineTo(120, 62);
+        ctx.lineTo(108, 54);
+        ctx.lineTo(118, 48);
+        ctx.closePath();
+        ctx.fill();
+
         ctx.restore();
       };
 
-      drawRuneGlyphs(ctxA, '#b8e6ff', 6, 0);
-      drawRuneGlyphs(ctxE, '#88d4ff', 7, 14);
-      drawRuneGlyphs(ctxB, '#181818', 8, 0);
-      drawRuneGlyphs(ctxR, '#282828', 8, 0);
+      drawPurpleLogo(ctxA, '#c77dff', '#9d4edd', 12);
+      drawPurpleLogo(ctxE, '#b55cff', '#8a2be2', 16);
+      drawPurpleLogo(ctxB, '#1c1c1c', null, 0);
+      drawPurpleLogo(ctxR, '#242424', null, 0);
 
       const res = {
         map: this._wrapTexture(cAlb, 1, 1),
@@ -633,7 +637,7 @@
     }
 
     // =========================================================
-    // 8. KOPUŁY NIEBA (Górna połowa płótna y=0..135 to widoczne niebo nad horyzontem!)
+    // 8. KOPUŁY NIEBA
     // =========================================================
     createSkyDome(skyType = 'hell') {
       const canvas = this._makeCanvas(512, 256);
@@ -648,7 +652,6 @@
         ctx.fillStyle = grad;
         ctx.fillRect(0, 0, 512, 256);
 
-        // Jasne mgławice orbitalne
         const neb1 = ctx.createRadialGradient(145, 72, 10, 145, 72, 115);
         neb1.addColorStop(0, 'rgba(135, 85, 245, 0.55)');
         neb1.addColorStop(0.5, 'rgba(85, 55, 195, 0.25)');
@@ -663,7 +666,6 @@
         ctx.fillStyle = neb2;
         ctx.fillRect(0, 0, 512, 256);
 
-        // Planeta z pierścieniem widoczna na nieboskłonie
         ctx.save();
         const pGrad = ctx.createLinearGradient(255, 42, 295, 82);
         pGrad.addColorStop(0, '#7ab8ff');
@@ -680,7 +682,6 @@
         ctx.stroke();
         ctx.restore();
 
-        // Gwiazdy
         for (let i = 0; i < 480; i++) {
           const sx = this._hash(i, 1, 33) * 512;
           const sy = this._hash(i, 2, 33) * 245;
@@ -690,7 +691,6 @@
           ctx.fillRect(sx, sy, sr, sr);
         }
       } else {
-        // Piekielne niebo Twierdzy: cała górna kopuła (y = 0..135) rozświetlona ognistą łuną
         const grad = ctx.createLinearGradient(0, 0, 0, 256);
         grad.addColorStop(0.0, '#36110a');
         grad.addColorStop(0.24, '#6e210e');
@@ -700,7 +700,6 @@
         ctx.fillStyle = grad;
         ctx.fillRect(0, 0, 512, 256);
 
-        // Wielkie wulkaniczne słońce / księżyc zaćmienia nad twierdzą
         const sunGrad = ctx.createRadialGradient(256, 68, 6, 256, 68, 72);
         sunGrad.addColorStop(0, 'rgba(255, 235, 165, 0.95)');
         sunGrad.addColorStop(0.35, 'rgba(255, 130, 35, 0.65)');
@@ -710,7 +709,6 @@
         ctx.arc(256, 68, 72, 0, Math.PI * 2);
         ctx.fill();
 
-        // Świetliste pasma ognistych chmur na wysokim niebie (y = 15..125)
         for (let i = 0; i < 42; i++) {
           const cx = this._hash(i, 1, 77) * 512;
           const cy = 15 + this._hash(i, 2, 77) * 112;

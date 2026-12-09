@@ -40,6 +40,34 @@
       this.scene.remove(this.group);
     }
 
+    // Dopasowuje współrzędne UV bryły do jej rzeczywistych wymiarów w metrach (eliminuje rozciąganie tekstur)
+    _applyBoxUV(geo, w, h, d, mat, tileMeters = 4.0) {
+      if (!mat || !mat.map) return;
+      const uv = geo.attributes.uv;
+      if (!uv) return;
+      const rx = (mat.map.repeat && mat.map.repeat.x) ? mat.map.repeat.x : 1;
+      const ry = (mat.map.repeat && mat.map.repeat.y) ? mat.map.repeat.y : 1;
+
+      const faces = [
+        [d, h], // +X
+        [d, h], // -X
+        [w, d], // +Y
+        [w, d], // -Y
+        [w, h], // +Z
+        [w, h]  // -Z
+      ];
+
+      for (let f = 0; f < 6; f++) {
+        const su = faces[f][0] / (tileMeters * rx);
+        const sv = faces[f][1] / (tileMeters * ry);
+        for (let i = 0; i < 4; i++) {
+          const idx = f * 4 + i;
+          uv.setXY(idx, uv.getX(idx) * su, uv.getY(idx) * sv);
+        }
+      }
+      uv.needsUpdate = true;
+    }
+
     build() {
       const deck2 = this.tex.getSpaceDeckTextures(2, 2);
       const deck4 = this.tex.getSpaceDeckTextures(4, 4);
@@ -69,7 +97,7 @@
       this.matTrim = new THREE.MeshStandardMaterial({
         map: metal.map,
         bumpMap: metal.bumpMap,
-        bumpScale: 0.06,
+        bumpScale: 0.05,
         roughnessMap: metal.roughnessMap,
         metalnessMap: metal.metalnessMap,
         roughness: 1.0,
@@ -89,16 +117,13 @@
       this._addBox(0, 0.2, 0, 6.4, 0.4, 6.4, this.matTrim);
       this._addVisualPlate(0, 0.42, 0, 3.0, 3.0, this._createRuneMat(1, 1));
 
-      // Daszek nad centralnym rdzeniem (prześwit 4.4 m — chroni przed ostrzałem z góry)
       this._addCanopy(0, 0.0, 0, 8.2, 8.2, 4.4, this.matDeckMain, this.matNeonCyan);
 
-      // Słupy narożne na głównej platformie (osłona przed snajperami z Bastionów)
       this._addPillar(-10.8, 0.0, -10.8, 1.15, 4.4, this.matNeonCyan);
       this._addPillar(10.8, 0.0, -10.8, 1.15, 4.4, this.matNeonCyan);
       this._addPillar(-10.8, 0.0, 10.8, 1.15, 4.4, this.matNeonCyan);
       this._addPillar(10.8, 0.0, 10.8, 1.15, 4.4, this.matNeonCyan);
 
-      // Bariery taktyczne na głównej platformie (wokół wyjść na kładki i wyrzutnie)
       this._addBarrier(-5.4, 0.0, -10.4, 3.4, 1.85, 0.85, this.matNeonCyan);
       this._addBarrier(5.4, 0.0, -10.4, 3.4, 1.85, 0.85, this.matNeonCyan);
       this._addBarrier(-5.4, 0.0, 10.4, 3.4, 1.85, 0.85, this.matNeonCyan);
@@ -112,18 +137,14 @@
       // =========================================================
       // 2. KŁADKI, BARIERKI MOSTOWE I PLATFORMY PÓŁNOC / POŁUDNIE
       // =========================================================
-      // Kładka Północna: Z = -13 do -27 (Y = 0.0)
       this._addPlatform(0, -0.25, -20, 4.2, 0.5, 14, this.matTrim, this.matNeonCyan);
-      // Boczne osłony balistyczne na kładce północnej
       this._addBarrier(-1.75, 0.0, -17.5, 0.35, 1.25, 3.4, this.matNeonCyan);
       this._addBarrier(1.75, 0.0, -17.5, 0.35, 1.25, 3.4, this.matNeonCyan);
       this._addBarrier(-1.75, 0.0, -23.0, 0.35, 1.25, 3.4, this.matNeonCyan);
       this._addBarrier(1.75, 0.0, -23.0, 0.35, 1.25, 3.4, this.matNeonCyan);
 
-      // Rampa Północna: Z = -27 (Y = 0.0) -> Z = -36 (Y = 4.5)
       this._addRampZ(0, 0, 4.5, -31.5, 4.2, 9.0, -1, this.matTrim);
 
-      // Platforma Północna: Z = -36 do -52 (środek Z = -44, szerokość 22, wysokość Y = 4.5)
       this._addPlatform(0, 4.0, -44, 22, 1.0, 16, this.matDeckWing, this.matNeonPurple);
       this._addCanopy(0, 4.5, -45.5, 11.4, 7.6, 4.1, this.matDeckWing, this.matNeonPurple);
       this._addBarrier(-5.6, 4.5, -36.6, 4.4, 1.45, 0.75, this.matNeonPurple);
@@ -131,17 +152,14 @@
       this._addBarrier(-3.6, 4.5, -48.5, 0.75, 2.0, 3.2, this.matNeonCyan);
       this._addBarrier(3.6, 4.5, -48.5, 0.75, 2.0, 3.2, this.matNeonCyan);
 
-      // Kładka Południowa: Z = +13 do +27 (Y = 0.0)
       this._addPlatform(0, -0.25, 20, 4.2, 0.5, 14, this.matTrim, this.matNeonCyan);
       this._addBarrier(-1.75, 0.0, 17.5, 0.35, 1.25, 3.4, this.matNeonCyan);
       this._addBarrier(1.75, 0.0, 17.5, 0.35, 1.25, 3.4, this.matNeonCyan);
       this._addBarrier(-1.75, 0.0, 23.0, 0.35, 1.25, 3.4, this.matNeonCyan);
       this._addBarrier(1.75, 0.0, 23.0, 0.35, 1.25, 3.4, this.matNeonCyan);
 
-      // Rampa Południowa: Z = +27 (Y = 0.0) -> Z = +36 (Y = 4.5)
       this._addRampZ(0, 0, 4.5, 31.5, 4.2, 9.0, 1, this.matTrim);
 
-      // Platforma Południowa: Z = +36 do +52 (środek Z = +44, szerokość 22, wysokość Y = 4.5)
       this._addPlatform(0, 4.0, 44, 22, 1.0, 16, this.matDeckWing, this.matNeonPurple);
       this._addCanopy(0, 4.5, 45.5, 11.4, 7.6, 4.1, this.matDeckWing, this.matNeonPurple);
       this._addBarrier(-5.6, 4.5, 36.6, 4.4, 1.45, 0.75, this.matNeonPurple);
@@ -169,7 +187,6 @@
       // =========================================================
       // 4. PLATFORMY ZEWNĘTRZNE (BASTIONY I DALEKIE STACJE)
       // =========================================================
-      // 4 Narożne Bastiony Orbitalne (Y = 5.5, w punktach ±48, ±48)
       this._addPlatform(-48, 5.0, -48, 14, 1.0, 14, this.matDeckWing, this.matNeonGold);
       this._addPillar(-52.5, 5.5, -52.5, 1.2, 4.4, this.matNeonGold);
       this._addBarrier(-41.6, 5.5, -44.2, 0.75, 1.7, 3.8, this.matNeonGold);
@@ -190,7 +207,6 @@
       this._addBarrier(41.6, 5.5, 44.2, 0.75, 1.7, 3.8, this.matNeonGold);
       this._addBarrier(44.2, 5.5, 41.6, 3.8, 1.7, 0.75, this.matNeonGold);
 
-      // 2 Dalekie Stacje Przekaźnikowe (Zachód X = -62, Wschód X = +62, Y = 7.0)
       this._addPlatform(-62, 6.5, 0, 14, 1.0, 18, this.matDeckMain, this.matNeonPurple);
       this._addCanopy(-63.2, 7.0, 0, 7.6, 10.4, 4.2, this.matDeckMain, this.matNeonPurple);
       this._addBarrier(-59.6, 7.0, -5.6, 0.85, 1.9, 4.2, this.matNeonCyan);
@@ -210,24 +226,20 @@
       this._addPillar(3.2, 9.5, -15.3, 0.85, 3.6, this.matNeonPurple);
 
       // =========================================================
-      // 6. SKOCZNIE ORBITALNE (WEWNĄTRZ PLATFORM, STRZAŁKA = KIERUNEK LOTU)
+      // 6. SKOCZNIE ORBITALNE
       // =========================================================
-      // Centrum -> Wyspa Quad Damage
       this._addJumpPad(0, 0.08, -6.5, 25.4, 0, -8.3, '#a84dff', '#e0aaff');
 
-      // Centrum <-> Skrzydła Zachód / Wschód
       this._addJumpPad(-10.5, 0.08, 0, 17.8, -16.9, 0, '#38d4ff', '#99ecff');
       this._addJumpPad(10.5, 0.08, 0, 17.8, 16.9, 0, '#38d4ff', '#99ecff');
       this._addJumpPad(-25.2, 2.58, 0, 13.5, 15.6, 0, '#38d4ff', '#99ecff');
       this._addJumpPad(25.2, 2.58, 0, 13.5, -15.6, 0, '#38d4ff', '#99ecff');
 
-      // Skrzydła Zachód / Wschód <-> Dalekie Stacje Przekaźnikowe (±62)
       this._addJumpPad(-36.8, 2.58, 0, 21.8, -17.6, 0, '#a84dff', '#e0aaff');
       this._addJumpPad(36.8, 2.58, 0, 21.8, 17.6, 0, '#a84dff', '#e0aaff');
       this._addJumpPad(-57.2, 7.08, 0, 13.5, 20.1, 0, '#38d4ff', '#99ecff');
       this._addJumpPad(57.2, 7.08, 0, 13.5, -20.1, 0, '#38d4ff', '#99ecff');
 
-      // Platformy Północ / Południe <-> 4 Narożne Bastiony Orbitalne (±48, ±48)
       this._addJumpPad(-8.8, 4.58, -44, 22.8, -23.8, -2.4, '#ffb838', '#ffe49e');
       this._addJumpPad(8.8, 4.58, -44, 22.8, 23.8, -2.4, '#ffb838', '#ffe49e');
       this._addJumpPad(-8.8, 4.58, 44, 22.8, -23.8, 2.4, '#ffb838', '#ffe49e');
@@ -266,7 +278,6 @@
       ];
       barrelCoords.forEach(([bx, by, bz]) => this._addBarrel(bx, by, bz));
 
-      // Znajdźki
       this._addPickup('quad', 15, new THREE.Vector3(0, 10.6, -18.5));
       this._addPickup('health', 25, new THREE.Vector3(-5.0, 0.8, 5.0));
       this._addPickup('health', 25, new THREE.Vector3(5.0, 0.8, -5.0));
@@ -282,14 +293,18 @@
       this._addPickup('ammo', 30, new THREE.Vector3(62, 7.8, -5.5));
     }
 
-    // Słup orbitalny z cokołem, głowicą i świecącym pierścieniem energetycznym
     _addPillar(x, baseY, z, size, height, trimMat) {
       this._addBox(x, baseY + height / 2, z, size, height, size, this.matTrim);
 
       const capW = size + 0.28;
-      const baseCap = new THREE.Mesh(new THREE.BoxGeometry(capW, 0.35, capW), this.matDeckMain);
+      const capGeo1 = new THREE.BoxGeometry(capW, 0.35, capW);
+      this._applyBoxUV(capGeo1, capW, 0.35, capW, this.matDeckMain, 4.0);
+      const baseCap = new THREE.Mesh(capGeo1, this.matDeckMain);
       baseCap.position.set(x, baseY + 0.175, z);
-      const topCap = new THREE.Mesh(new THREE.BoxGeometry(capW, 0.35, capW), this.matDeckMain);
+
+      const capGeo2 = new THREE.BoxGeometry(capW, 0.35, capW);
+      this._applyBoxUV(capGeo2, capW, 0.35, capW, this.matDeckMain, 4.0);
+      const topCap = new THREE.Mesh(capGeo2, this.matDeckMain);
       topCap.position.set(x, baseY + height - 0.175, z);
 
       const ring = new THREE.Mesh(new THREE.BoxGeometry(size + 0.1, 0.18, size + 0.1), trimMat);
@@ -298,7 +313,6 @@
       this.group.add(baseCap, topCap, ring);
     }
 
-    // Bariera taktyczna z fundamentem i neonową listwą ostrzegawczą
     _addBarrier(x, baseY, z, w, h, d, trimMat) {
       this._addBox(x, baseY + h / 2, z, w, h, d, this.matTrim);
 
@@ -307,7 +321,6 @@
       this.group.add(stripe);
     }
 
-    // Zadaszenie / daszek orbitalny na 4 narożnych słupach wsporczych
     _addCanopy(x, baseY, z, w, d, clearanceY, roofMat, trimMat) {
       const roofH = 0.38;
       const roofCenterY = baseY + clearanceY + roofH / 2;
@@ -352,8 +365,8 @@
       return new THREE.MeshStandardMaterial({
         map: mapClone,
         emissiveMap: emissiveClone,
-        emissive: new THREE.Color(0x99ccff),
-        emissiveIntensity: 1.6
+        emissive: new THREE.Color(0xc77dff),
+        emissiveIntensity: 1.5
       });
     }
 
@@ -382,7 +395,9 @@
     }
 
     _addBox(x, y, z, w, h, d, mat) {
-      const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
+      const geo = new THREE.BoxGeometry(w, h, d);
+      this._applyBoxUV(geo, w, h, d, mat, 4.0);
+      const mesh = new THREE.Mesh(geo, mat);
       mesh.position.set(x, y, z);
       mesh.castShadow = true;
       mesh.receiveShadow = true;
@@ -404,7 +419,9 @@
       const h = yHigh - yLow;
       const angle = Math.atan2(h, length);
       const hyp = Math.hypot(length, h);
-      const mesh = new THREE.Mesh(new THREE.BoxGeometry(width, 0.35, hyp), mat);
+      const geo = new THREE.BoxGeometry(width, 0.35, hyp);
+      this._applyBoxUV(geo, width, 0.35, hyp, mat, 4.0);
+      const mesh = new THREE.Mesh(geo, mat);
       mesh.position.set(centerX, (yLow + yHigh) / 2 - 0.12, centerZ);
       mesh.rotation.x = dir > 0 ? -angle : angle;
       mesh.receiveShadow = true;
@@ -554,37 +571,30 @@
       const half = this.mapSize / 2;
       const scale = w / this.mapSize;
 
-      // Kosmiczna próżnia
       ctx.fillStyle = '#050814';
       ctx.fillRect(0, 0, w, w);
 
-      // Platforma centralna (26x26)
       ctx.fillStyle = '#253552';
       ctx.fillRect((half - 13) * scale, (half - 13) * scale, 26 * scale, 26 * scale);
 
-      // Kładki + Rampy Północ / Południe
       ctx.fillStyle = '#38d4ff';
       ctx.fillRect((half - 2.1) * scale, (half - 36) * scale, 4.2 * scale, 23 * scale);
       ctx.fillRect((half - 2.1) * scale, (half + 13) * scale, 4.2 * scale, 23 * scale);
 
-      // Platformy Północ / Południe (22x16)
       ctx.fillStyle = '#34285c';
       ctx.fillRect((half - 11) * scale, (half - 52) * scale, 22 * scale, 16 * scale);
       ctx.fillRect((half - 11) * scale, (half + 36) * scale, 22 * scale, 16 * scale);
 
-      // Skrzydła Zachód / Wschód (16x22)
       ctx.fillStyle = '#253552';
       ctx.fillRect((half - 39) * scale, (half - 11) * scale, 16 * scale, 22 * scale);
       ctx.fillRect((half + 23) * scale, (half - 11) * scale, 16 * scale, 22 * scale);
 
-      // 4 Narożne Bastiony Orbitalne (±48, ±48)
       ctx.fillStyle = '#4d3a1a';
       ctx.fillRect((half - 55) * scale, (half - 55) * scale, 14 * scale, 14 * scale);
       ctx.fillRect((half + 41) * scale, (half - 55) * scale, 14 * scale, 14 * scale);
       ctx.fillRect((half - 55) * scale, (half + 41) * scale, 14 * scale, 14 * scale);
       ctx.fillRect((half + 41) * scale, (half + 41) * scale, 14 * scale, 14 * scale);
 
-      // 2 Dalekie Stacje Przekaźnikowe (±62, 0)
       ctx.fillStyle = '#34285c';
       ctx.fillRect((half - 69) * scale, (half - 9) * scale, 14 * scale, 18 * scale);
       ctx.fillRect((half + 55) * scale, (half - 9) * scale, 14 * scale, 18 * scale);

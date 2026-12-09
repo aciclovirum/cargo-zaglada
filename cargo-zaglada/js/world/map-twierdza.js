@@ -61,12 +61,40 @@
       return out;
     }
 
+    // Dopasowuje współrzędne UV bryły do jej rzeczywistych wymiarów w metrach (eliminuje rozciąganie tekstur)
+    _applyBoxUV(geo, w, h, d, mat, tileMeters = 4.0) {
+      if (!mat || !mat.map) return;
+      const uv = geo.attributes.uv;
+      if (!uv) return;
+      const rx = (mat.map.repeat && mat.map.repeat.x) ? mat.map.repeat.x : 1;
+      const ry = (mat.map.repeat && mat.map.repeat.y) ? mat.map.repeat.y : 1;
+
+      const faces = [
+        [d, h], // +X
+        [d, h], // -X
+        [w, d], // +Y
+        [w, d], // -Y
+        [w, h], // +Z
+        [w, h]  // -Z
+      ];
+
+      for (let f = 0; f < 6; f++) {
+        const su = faces[f][0] / (tileMeters * rx);
+        const sv = faces[f][1] / (tileMeters * ry);
+        for (let i = 0; i < 4; i++) {
+          const idx = f * 4 + i;
+          uv.setXY(idx, uv.getX(idx) * su, uv.getY(idx) * sv);
+        }
+      }
+      uv.needsUpdate = true;
+    }
+
     build() {
       const stone1 = this.tex.getStoneTextures(1, 1);
       const stone4 = this.tex.getStoneTextures(8, 8);
       const metal = this.tex.getMetalTextures(2, 2);
       const rune = this.tex.getRuneWallTexture();
-      
+
       this.matFloor = new THREE.MeshStandardMaterial({
         map: stone4.map,
         bumpMap: stone4.bumpMap,
@@ -87,8 +115,8 @@
       });
       this.matMetal = new THREE.MeshStandardMaterial({
         map: metal.map,
-        bumpMap: metal.bumpMap,
-        bumpScale: 0.06,
+        bumpMap: metal.bumpMap || null,
+        bumpScale: 0.05,
         roughnessMap: metal.roughnessMap,
         metalnessMap: metal.metalnessMap,
         roughness: 1.0,
@@ -100,7 +128,6 @@
 
       // =========================================================
       // 1. GŁÓWNA PODŁOGA DZIEDZIŃCA 144x144 (Y = -1.0 .. 0.0)
-      //    Z wycięciami na kalderę lawy, 4 szyby schodów i 2 szyby wyrzutni z podziemi
       // =========================================================
       let courtyardRects = [[-72, 72, -72, 72]];
       const floorCutouts = [
@@ -119,7 +146,6 @@
         this._addBox((x0 + x1) / 2, -0.5, (z0 + z1) / 2, x1 - x0, 1.0, z1 - z0, this.matFloor);
       }
 
-      // Niskie obramowania szybów wyrzutni podziemnych (chronią przed przypadkowym wpadnięciem)
       for (const zSign of [-1, 1]) {
         const zCenter = zSign * 39.0;
         this._addBox(-2.85, 0.18, zCenter, 0.4, 0.36, 7.6, this.matMetal);
@@ -128,7 +154,7 @@
       }
 
       // =========================================================
-      // 2. CENTRALNA MISA LAWY (24x24) + MOSTY + OŁTARZ QUAD DAMAGE
+      // 2. CENTRALNA MISA LAWY (24x24) + MOSTY + OŁTARZ Z FIOLETOWYM LOGO
       // =========================================================
       this._addBox(0, -1.8, 0, 26, 0.8, 26, this.matWall);
       const lavaTex = this.tex.getLavaTexture();
@@ -139,31 +165,30 @@
       this.group.add(this.lavaMesh);
       this.lavaZones.push({ minX: -11.8, maxX: 11.8, minZ: -11.8, maxZ: 11.8, minY: -2.0, maxY: -0.4 });
 
-      // Mosty nad lawą + centralny ołtarz Quad Damage
       this._addBox(0, -0.25, 0, 4.6, 0.5, 24, this.matMetal);
       this._addBox(0, -0.25, 0, 24, 0.5, 4.6, this.matMetal);
       this._addBox(0, 0.25, 0, 6.0, 0.5, 6.0, this.matMetal);
       this._addVisualPlate(0, 0.52, 0, 3.0, 3.0, this._createRuneMat(1, 1));
 
       // =========================================================
-      // 3. NIEZADASZONE LABIRYNTY TAKTYCZNE NA DZIEDZIŃCU (Y = 0.0 .. 2.5)
+      // 3. NIEZADASZONE LABIRYNTY TAKTYCZNE NA DZIEDZIŃCU
       // =========================================================
       this._buildRooflessMazes();
 
       // =========================================================
-      // 4. TUNELE PODZIEMNE (POZIOM Y = -5.5, WYSOKOŚĆ PRZEŚWITU 4.5 m)
+      // 4. TUNELE PODZIEMNE (POZIOM Y = -5.5)
       // =========================================================
       this._addBox(0, -5.9, 0, 104, 0.8, 104, this.matFloor);
 
       let ugSolidBlocks = [[-51, 51, -51, 51]];
       const ugCorridors = [
-        [-14, 14, -14, 14],     // Centralna Krypta pod lawą
-        [-4.5, 4.5, -46, 46],   // Korytarz Północ-Południe
-        [-46, 46, -4.5, 4.5],   // Korytarz Wschód-Zachód
-        [-46, 46, -46, -39.5],  // Pierścień Północny
-        [-46, 46, 39.5, 46],    // Pierścień Południowy
-        [-46, -39.5, -46, 46],  // Pierścień Zachodni
-        [39.5, 46, -46, 46]     // Pierścień Wschodni
+        [-14, 14, -14, 14],
+        [-4.5, 4.5, -46, 46],
+        [-46, 46, -4.5, 4.5],
+        [-46, 46, -46, -39.5],
+        [-46, 46, 39.5, 46],
+        [-46, -39.5, -46, 46],
+        [39.5, 46, -46, 46]
       ];
       for (const corr of ugCorridors) {
         ugSolidBlocks = this._subtractRect(ugSolidBlocks, corr);
@@ -172,16 +197,24 @@
         this._addBox((x0 + x1) / 2, -3.25, (z0 + z1) / 2, x1 - x0, 4.5, z1 - z0, this.matWall);
       }
 
-      // 4 Rampy schodowe prowadzące z dziedzińca (Y = 0.0) do podziemi (Y = -5.5)
       this._addRampZ(-43, -5.5, 0.0, -14, 6.0, 16.0, 1, this.matMetal);
       this._addRampZ(43, -5.5, 0.0, 14, 6.0, 16.0, -1, this.matMetal);
       this._addRampX(14, -5.5, 0.0, -43, 16.0, 6.0, -1, this.matMetal);
       this._addRampX(-14, -5.5, 0.0, 43, 16.0, 6.0, 1, this.matMetal);
 
-      // Oświetlenie podziemi i filary runiczne w Centralnej Krypcie
       this._addTorch(0, -2.0, 0);
       for (const [px, pz] of [[-7, -7], [7, -7], [-7, 7], [7, 7]]) {
-        this._addBox(px, -3.25, pz, 1.8, 4.5, 1.8, this.matRune);
+        const ugPillarGeo = new THREE.BoxGeometry(1.8, 4.5, 1.8);
+        this._applyBoxUV(ugPillarGeo, 1.8, 4.5, 1.8, this.matRune, 2.2);
+        const ugPillar = new THREE.Mesh(ugPillarGeo, this.matRune);
+        ugPillar.position.set(px, -3.25, pz);
+        this.group.add(ugPillar);
+        this.colliders.push({
+          minX: px - 0.9, maxX: px + 0.9,
+          minY: -5.5, maxY: -1.0,
+          minZ: pz - 0.9, maxZ: pz + 0.9,
+          isRamp: false
+        });
       }
       this._addTorch(-43, -2.2, -30);
       this._addTorch(43, -2.2, 30);
@@ -229,7 +262,6 @@
         this._addBox((x0 + x1) / 2, 5.65, (z0 + z1) / 2, x1 - x0, 1.7, z1 - z0, this.matMetal);
       }
 
-      // 4 Solidne Rampy prowadzące dokładnie do krawędzi krużganków (±56, Y = 6.5)
       this._addRampZ(-30, 0.0, 6.5, -49.0, 5.5, 14.0, -1, this.matMetal);
       this._addRampZ(30, 0.0, 6.5, 49.0, 5.5, 14.0, 1, this.matMetal);
       this._addRampX(-49.0, 0.0, 6.5, 30, 14.0, 5.5, -1, this.matMetal);
@@ -254,42 +286,36 @@
         }
       });
 
-      // Dwie Wieże Obserwacyjne (3. poziom, Y = 12.0) w narożnikach NW i SE
       this._addBox(-64, 11.75, -64, 14, 0.5, 14, this.matWall);
       this._addVisualPlate(-64, 12.02, -64, 4.8, 4.8, this._createRuneMat(2, 2));
       this._addBox(64, 11.75, 64, 14, 0.5, 14, this.matWall);
       this._addVisualPlate(64, 12.02, 64, 4.8, 4.8, this._createRuneMat(2, 2));
 
-      // --- UPORZĄDKOWANE SKOCZNIE KIERUNKOWE (10 WYRZUTNI Z JASNYM CELEM) ---
-      // 1-4: Z dziedzińca (Y=0.0) bezpośrednio na 4 górne krużganki (Y=6.5)
-      this._addJumpPad(-49.0, 0.08, -24.0, 20.5, -15.0, 0.0, '#ff9914', '#ffbb33'); // -> Zachodni krużganek
-      this._addJumpPad(49.0, 0.08, 24.0, 20.5, 15.0, 0.0, '#ff9914', '#ffbb33');   // -> Wschodni krużganek
-      this._addJumpPad(24.0, 0.08, -49.0, 20.5, 0.0, -15.0, '#ff9914', '#ffbb33'); // -> Północny krużganek
-      this._addJumpPad(-24.0, 0.08, 49.0, 20.5, 0.0, 15.0, '#ff9914', '#ffbb33');  // -> Południowy krużganek
+      // Kierunkowe skocznie
+      this._addJumpPad(-49.0, 0.08, -24.0, 20.5, -15.0, 0.0, '#ff9914', '#ffbb33');
+      this._addJumpPad(49.0, 0.08, 24.0, 20.5, 15.0, 0.0, '#ff9914', '#ffbb33');
+      this._addJumpPad(24.0, 0.08, -49.0, 20.5, 0.0, -15.0, '#ff9914', '#ffbb33');
+      this._addJumpPad(-24.0, 0.08, 49.0, 20.5, 0.0, 15.0, '#ff9914', '#ffbb33');
 
-      // 5-6: Z górnych krużganków (Y=6.5) na wysokie Wieże Obserwacyjne (Y=12.0)
-      this._addJumpPad(-64.0, 6.58, -44.0, 19.8, 0.0, -17.3, '#a84dff', '#e0aaff'); // -> Wieża NW
-      this._addJumpPad(64.0, 6.58, 44.0, 19.8, 0.0, 17.3, '#a84dff', '#e0aaff');    // -> Wieża SE
+      this._addJumpPad(-64.0, 6.58, -44.0, 19.8, 0.0, -17.3, '#a84dff', '#e0aaff');
+      this._addJumpPad(64.0, 6.58, 44.0, 19.8, 0.0, 17.3, '#a84dff', '#e0aaff');
 
-      // 7-8: Z narożników tuneli w ścianach (Y=0.0) na narożniki górnych krużganków (Y=6.5)
-      this._addJumpPad(75.5, 0.08, -75.5, 20.5, -10.1, 10.1, '#ff9914', '#ffbb33'); // Tunel NE -> Krużganek NE
-      this._addJumpPad(-75.5, 0.08, 75.5, 20.5, 10.1, -10.1, '#ff9914', '#ffbb33'); // Tunel SW -> Krużganek SW
+      this._addJumpPad(75.5, 0.08, -75.5, 20.5, -10.1, 10.1, '#ff9914', '#ffbb33');
+      this._addJumpPad(-75.5, 0.08, 75.5, 20.5, 10.1, -10.1, '#ff9914', '#ffbb33');
 
-      // 9-10: Szybkie wyrzutnie ewakuacyjne z tuneli podziemnych (Y=-5.5) na dziedziniec (Y=0.0)
-      this._addJumpPad(0.0, -5.42, -38.0, 19.8, 0.0, -6.0, '#38d4ff', '#99ecff');  // Podziemia N -> Dziedziniec N
-      this._addJumpPad(0.0, -5.42, 38.0, 19.8, 0.0, 6.0, '#38d4ff', '#99ecff');    // Podziemia S -> Dziedziniec S
+      this._addJumpPad(0.0, -5.42, -38.0, 19.8, 0.0, -6.0, '#38d4ff', '#99ecff');
+      this._addJumpPad(0.0, -5.42, 38.0, 19.8, 0.0, 6.0, '#38d4ff', '#99ecff');
 
-      // Teleportery Slipgate w narożnikach tuneli ściennych NW i SE prowadzące na Wieże Obserwacyjne
       this._addTeleporter(-75.5, 0.1, -75.5, new THREE.Vector3(-64, 12.6, -64));
       this._addTeleporter(75.5, 0.1, 75.5, new THREE.Vector3(64, 12.6, 64));
 
-      // Osłony taktyczne na dziedzińcu
+      // Osłony taktyczne
       this._addBox(-20, 1.2, -52, 4.5, 2.4, 1.5, this.matMetal);
       this._addBox(20, 1.2, 52, 4.5, 2.4, 1.5, this.matMetal);
       this._addBox(-52, 1.2, 20, 1.5, 2.4, 4.5, this.matMetal);
       this._addBox(52, 1.2, -20, 1.5, 2.4, 4.5, this.matMetal);
 
-      // Wybuchowe beczki
+      // Beczki
       const barrelCoords = [
         [-15, 0, -34], [-13.5, 0, -35],
         [15, 0, 34], [13.5, 0, 35],
@@ -300,7 +326,7 @@
       ];
       barrelCoords.forEach(([bx, by, bz]) => this._addBarrel(bx, by, bz));
 
-      // Znajdźki (Dziedziniec, Labirynty, Podziemia, Tunele w Ścianach, Krużganki, Wieże)
+      // Znajdźki
       this._addPickup('quad', 15, new THREE.Vector3(0, 1.3, 0));
       this._addPickup('health', 25, new THREE.Vector3(-24, 0.8, 0));
       this._addPickup('health', 25, new THREE.Vector3(24, 0.8, 0));
@@ -311,36 +337,34 @@
       this._addPickup('ammo', 30, new THREE.Vector3(-64, 12.8, -64));
       this._addPickup('health', 50, new THREE.Vector3(64, 12.8, 64));
 
-      // Nagrody wewnątrz niezadaszonych labiryntów na dziedzińcu
       this._addPickup('armor', 50, new THREE.Vector3(-38.0, 0.8, -32.5));
       this._addPickup('armor', 50, new THREE.Vector3(38.0, 0.8, 32.5));
       this._addPickup('health', 25, new THREE.Vector3(32.0, 0.8, -30.0));
       this._addPickup('health', 25, new THREE.Vector3(-32.0, 0.8, 30.0));
 
-      // Skarby w tunelach podziemnych (Y = -5.5)
       this._addPickup('armor', 50, new THREE.Vector3(0, -4.7, 0));
       this._addPickup('ammo', 30, new THREE.Vector3(-43, -4.7, -43));
       this._addPickup('health', 50, new THREE.Vector3(43, -4.7, 43));
 
-      // Skarby w tunelach w ścianach (Y = 0.0)
       this._addPickup('ammo', 25, new THREE.Vector3(-24, 0.8, -75.5));
       this._addPickup('ammo', 25, new THREE.Vector3(24, 0.8, 75.5));
       this._addPickup('health', 25, new THREE.Vector3(-75.5, 0.8, -24));
       this._addPickup('health', 25, new THREE.Vector3(75.5, 0.8, 24));
     }
 
-    // Buduje 4 niezadaszone labirynty z kamiennych murów (wysokość 2.5 m) z metalowymi zwieńczeniami
     _buildRooflessMazes() {
       const h = 2.5;
       const addWall = (cx, cz, w, d) => {
         this._addBox(cx, h / 2, cz, w, h, d, this.matWall);
-        const cap = new THREE.Mesh(new THREE.BoxGeometry(w + 0.14, 0.16, d + 0.14), this.matMetal);
+        const capGeo = new THREE.BoxGeometry(w + 0.14, 0.16, d + 0.14);
+        this._applyBoxUV(capGeo, w + 0.14, 0.16, d + 0.14, this.matMetal, 4.0);
+        const cap = new THREE.Mesh(capGeo, this.matMetal);
         cap.position.set(cx, h + 0.08, cz);
         cap.receiveShadow = true;
         this.group.add(cap);
       };
 
-      // 1. Labirynt Północno-Zachodni (20x17 m: X in [-48, -28], Z in [-41, -24])
+      // 1. Labirynt NW
       addWall(-44.0, -40.6, 8.0, 0.8);
       addWall(-32.0, -40.6, 8.0, 0.8);
       addWall(-43.0, -24.4, 10.0, 0.8);
@@ -353,7 +377,7 @@
       addWall(-42.5, -29.4, 0.8, 5.6);
       addWall(-35.5, -29.4, 7.0, 0.8);
 
-      // 2. Labirynt Południowo-Wschodni (20x17 m: X in [28, 48], Z in [24, 41])
+      // 2. Labirynt SE
       addWall(44.0, 40.6, 8.0, 0.8);
       addWall(32.0, 40.6, 8.0, 0.8);
       addWall(43.0, 24.4, 10.0, 0.8);
@@ -366,7 +390,7 @@
       addWall(42.5, 29.4, 0.8, 5.6);
       addWall(35.5, 29.4, 7.0, 0.8);
 
-      // 3. Labirynt Północno-Wschodni (16x16 m: X in [24, 40], Z in [-38, -22])
+      // 3. Labirynt NE
       addWall(29.0, -37.6, 10.0, 0.8);
       addWall(35.0, -22.4, 10.0, 0.8);
       addWall(24.4, -32.0, 0.8, 12.0);
@@ -375,7 +399,7 @@
       addWall(33.0, -26.8, 6.8, 0.8);
       addWall(28.4, -29.0, 0.8, 4.4);
 
-      // 4. Labirynt Południowo-Zachodni (16x16 m: X in [-40, -24], Z in [22, 38])
+      // 4. Labirynt SW
       addWall(-29.0, 37.6, 10.0, 0.8);
       addWall(-35.0, 22.4, 10.0, 0.8);
       addWall(-24.4, 32.0, 0.8, 12.0);
@@ -385,7 +409,6 @@
       addWall(-28.4, 29.0, 0.8, 4.4);
     }
 
-    // Buduje wewnętrzną ścianę tunelu obronnego z 3 bramami (-48, 0, +48) i 2 oknami strzelniczymi (-24, +24)
     _buildWallTunnelSide(side, fixedCoord) {
       const isHorizontal = (side === 'north' || side === 'south');
       const placeSegment = (a0, a1, y0, y1) => {
@@ -438,8 +461,8 @@
       const matOpts = {
         map: mapClone,
         emissiveMap: emissiveClone,
-        emissive: new THREE.Color(0xe6c2ff),
-        emissiveIntensity: 1.5
+        emissive: new THREE.Color(0xc77dff),
+        emissiveIntensity: 1.45
       };
 
       if (this.runeTexData.bumpMap) {
@@ -465,7 +488,9 @@
     _addRunePillar(x, z) {
       const matTiled = this._createRuneMat(1, 4);
 
-      const base = new THREE.Mesh(new THREE.BoxGeometry(2.7, 0.7, 2.7), this.matWall);
+      const baseGeo = new THREE.BoxGeometry(2.7, 0.7, 2.7);
+      this._applyBoxUV(baseGeo, 2.7, 0.7, 2.7, this.matWall, 4.0);
+      const base = new THREE.Mesh(baseGeo, this.matWall);
       base.position.set(x, 0.35, z);
       base.castShadow = true;
       base.receiveShadow = true;
@@ -475,10 +500,14 @@
       shaft.castShadow = true;
       shaft.receiveShadow = true;
 
-      const band = new THREE.Mesh(new THREE.BoxGeometry(2.56, 0.28, 2.56), this.matMetal);
+      const bandGeo = new THREE.BoxGeometry(2.56, 0.28, 2.56);
+      this._applyBoxUV(bandGeo, 2.56, 0.28, 2.56, this.matMetal, 4.0);
+      const band = new THREE.Mesh(bandGeo, this.matMetal);
       band.position.set(x, 5.5, z);
 
-      const cap = new THREE.Mesh(new THREE.BoxGeometry(2.7, 0.7, 2.7), this.matWall);
+      const capGeo = new THREE.BoxGeometry(2.7, 0.7, 2.7);
+      this._applyBoxUV(capGeo, 2.7, 0.7, 2.7, this.matWall, 4.0);
+      const cap = new THREE.Mesh(capGeo, this.matWall);
       cap.position.set(x, 10.65, z);
       cap.castShadow = true;
       cap.receiveShadow = true;
@@ -497,7 +526,9 @@
     }
 
     _addBox(x, y, z, w, h, d, mat) {
-      const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
+      const geo = new THREE.BoxGeometry(w, h, d);
+      this._applyBoxUV(geo, w, h, d, mat, 4.0);
+      const mesh = new THREE.Mesh(geo, mat);
       mesh.position.set(x, y, z);
       mesh.castShadow = true;
       mesh.receiveShadow = true;
@@ -515,7 +546,17 @@
       return mesh;
     }
 
-    // Rampa wzdłuż osi Z z pełnym klinem pod spodem
+    _scaleExtrudeUV(geo, mat, tileMeters = 4.0) {
+      if (!mat || !mat.map || !geo.attributes.uv) return;
+      const uv = geo.attributes.uv;
+      const rx = (mat.map.repeat && mat.map.repeat.x) ? mat.map.repeat.x : 1;
+      const ry = (mat.map.repeat && mat.map.repeat.y) ? mat.map.repeat.y : 1;
+      for (let i = 0; i < uv.count; i++) {
+        uv.setXY(i, uv.getX(i) / (tileMeters * rx), uv.getY(i) / (tileMeters * ry));
+      }
+      uv.needsUpdate = true;
+    }
+
     _addRampZ(centerX, yLow, yHigh, centerZ, width, length, dir, mat) {
       const h = yHigh - yLow;
       const z0 = centerZ - length / 2;
@@ -536,6 +577,7 @@
 
       const geo = new THREE.ExtrudeGeometry(shape, { depth: width, bevelEnabled: false });
       geo.rotateY(-Math.PI / 2);
+      this._scaleExtrudeUV(geo, this.matWall, 4.0);
       const mesh = new THREE.Mesh(geo, this.matWall);
       mesh.position.set(centerX + width / 2, yLow, centerZ);
       mesh.castShadow = true;
@@ -544,7 +586,9 @@
 
       const angle = Math.atan2(h, length);
       const hyp = Math.hypot(length, h);
-      const deck = new THREE.Mesh(new THREE.BoxGeometry(width + 0.04, 0.16, hyp), mat);
+      const deckGeo = new THREE.BoxGeometry(width + 0.04, 0.16, hyp);
+      this._applyBoxUV(deckGeo, width + 0.04, 0.16, hyp, mat, 4.0);
+      const deck = new THREE.Mesh(deckGeo, mat);
       deck.position.set(centerX, (yLow + yHigh) / 2 - 0.04, centerZ);
       deck.rotation.x = dir > 0 ? -angle : angle;
       deck.receiveShadow = true;
@@ -563,7 +607,6 @@
       });
     }
 
-    // Rampa wzdłuż osi X z pełnym klinem pod spodem
     _addRampX(centerX, yLow, yHigh, centerZ, length, width, dir, mat) {
       const h = yHigh - yLow;
       const x0 = centerX - length / 2;
@@ -583,6 +626,7 @@
       }
 
       const geo = new THREE.ExtrudeGeometry(shape, { depth: width, bevelEnabled: false });
+      this._scaleExtrudeUV(geo, this.matWall, 4.0);
       const mesh = new THREE.Mesh(geo, this.matWall);
       mesh.position.set(centerX, yLow, centerZ - width / 2);
       mesh.castShadow = true;
@@ -591,7 +635,9 @@
 
       const angle = Math.atan2(h, length);
       const hyp = Math.hypot(length, h);
-      const deck = new THREE.Mesh(new THREE.BoxGeometry(hyp, 0.16, width + 0.04), mat);
+      const deckGeo = new THREE.BoxGeometry(hyp, 0.16, width + 0.04);
+      this._applyBoxUV(deckGeo, hyp, 0.16, width + 0.04, mat, 4.0);
+      const deck = new THREE.Mesh(deckGeo, mat);
       deck.position.set(centerX, (yLow + yHigh) / 2 - 0.04, centerZ);
       deck.rotation.z = dir > 0 ? angle : -angle;
       deck.receiveShadow = true;
@@ -745,26 +791,22 @@
       ctx.fillStyle = '#120a07';
       ctx.fillRect(0, 0, w, w);
 
-      // Zewnętrzny pierścień murów i tuneli ściennych (160x160)
       ctx.strokeStyle = '#5c3322';
       ctx.lineWidth = Math.max(2, 7 * scale);
       ctx.strokeRect((half - 75.5) * scale, (half - 75.5) * scale, 151 * scale, 151 * scale);
 
-      // Górne krużganki (pas 56..79)
       ctx.fillStyle = 'rgba(75, 45, 32, 0.55)';
       ctx.fillRect((half - 79) * scale, (half - 79) * scale, 158 * scale, 23 * scale);
       ctx.fillRect((half - 79) * scale, (half + 56) * scale, 158 * scale, 23 * scale);
       ctx.fillRect((half - 79) * scale, (half - 56) * scale, 23 * scale, 112 * scale);
       ctx.fillRect((half + 56) * scale, (half - 56) * scale, 23 * scale, 112 * scale);
 
-      // 4 niezadaszone labirynty na dziedzińcu
       ctx.fillStyle = '#6e4730';
       ctx.fillRect((half - 48) * scale, (half - 41) * scale, 20 * scale, 17 * scale);
       ctx.fillRect((half + 28) * scale, (half + 24) * scale, 20 * scale, 17 * scale);
       ctx.fillRect((half + 24) * scale, (half - 38) * scale, 16 * scale, 16 * scale);
       ctx.fillRect((half - 40) * scale, (half + 22) * scale, 16 * scale, 16 * scale);
 
-      // Sieć tuneli podziemnych (poziom Y = -5.5)
       ctx.strokeStyle = '#d96b27';
       ctx.lineWidth = Math.max(1.5, 4 * scale);
       ctx.strokeRect((half - 43) * scale, (half - 43) * scale, 86 * scale, 86 * scale);
@@ -775,7 +817,6 @@
       ctx.lineTo(half * scale, (half + 43) * scale);
       ctx.stroke();
 
-      // Centralna misa lawy (24x24)
       ctx.fillStyle = '#a82808';
       ctx.fillRect((half - 12) * scale, (half - 12) * scale, 24 * scale, 24 * scale);
     }
