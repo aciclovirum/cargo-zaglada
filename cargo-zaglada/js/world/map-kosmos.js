@@ -19,7 +19,6 @@
       this.barrels = [];
       this.beacons = [];
 
-      // Punkty odradzania na głównych oraz zewnętrznych platformach
       this.spawnPoints = [
         new THREE.Vector3(-9, 0.2, -9),
         new THREE.Vector3(9, 0.2, -9),
@@ -40,23 +39,13 @@
       this.scene.remove(this.group);
     }
 
-    // Dopasowuje współrzędne UV bryły do jej rzeczywistych wymiarów w metrach (eliminuje rozciąganie tekstur)
     _applyBoxUV(geo, w, h, d, mat, tileMeters = 4.0) {
       if (!mat || !mat.map) return;
       const uv = geo.attributes.uv;
       if (!uv) return;
       const rx = (mat.map.repeat && mat.map.repeat.x) ? mat.map.repeat.x : 1;
       const ry = (mat.map.repeat && mat.map.repeat.y) ? mat.map.repeat.y : 1;
-
-      const faces = [
-        [d, h], // +X
-        [d, h], // -X
-        [w, d], // +Y
-        [w, d], // -Y
-        [w, h], // +Z
-        [w, h]  // -Z
-      ];
-
+      const faces = [[d, h], [d, h], [w, d], [w, d], [w, h], [w, h]];
       for (let f = 0; f < 6; f++) {
         const su = faces[f][0] / (tileMeters * rx);
         const sv = faces[f][1] / (tileMeters * ry);
@@ -75,48 +64,29 @@
       const rune = this.tex.getRuneWallTexture();
 
       this.matDeckMain = new THREE.MeshStandardMaterial({
-        map: deck4.map,
-        bumpMap: deck4.bumpMap,
-        bumpScale: 0.06,
-        roughnessMap: deck4.roughnessMap,
-        metalnessMap: deck4.metalnessMap,
-        roughness: 1.0,
-        metalness: 1.0
+        map: deck4.map, bumpMap: deck4.bumpMap, bumpScale: 0.06,
+        roughnessMap: deck4.roughnessMap, metalnessMap: deck4.metalnessMap,
+        roughness: 1.0, metalness: 1.0
       });
-
       this.matDeckWing = new THREE.MeshStandardMaterial({
-        map: deck2.map,
-        bumpMap: deck2.bumpMap,
-        bumpScale: 0.06,
-        roughnessMap: deck2.roughnessMap,
-        metalnessMap: deck2.metalnessMap,
-        roughness: 1.0,
-        metalness: 1.0
+        map: deck2.map, bumpMap: deck2.bumpMap, bumpScale: 0.06,
+        roughnessMap: deck2.roughnessMap, metalnessMap: deck2.metalnessMap,
+        roughness: 1.0, metalness: 1.0
       });
-
       this.matTrim = new THREE.MeshStandardMaterial({
-        map: metal.map,
-        bumpMap: metal.bumpMap,
-        bumpScale: 0.05,
-        roughnessMap: metal.roughnessMap,
-        metalnessMap: metal.metalnessMap,
-        roughness: 1.0,
-        metalness: 1.0
+        map: metal.map, bumpMap: metal.bumpMap, bumpScale: 0.05,
+        roughnessMap: metal.roughnessMap, metalnessMap: metal.metalnessMap,
+        roughness: 1.0, metalness: 1.0
       });
 
       this.matNeonCyan = new THREE.MeshBasicMaterial({ color: 0x38d4ff });
       this.matNeonPurple = new THREE.MeshBasicMaterial({ color: 0xa84dff });
       this.matNeonGold = new THREE.MeshBasicMaterial({ color: 0xffb838 });
-
       this.runeTexData = rune;
 
-      // =========================================================
-      // 1. GŁÓWNA PLATFORMA CENTRALNA (26 x 26 m, Y = 0, X/Z: -13..+13)
-      // =========================================================
       this._addPlatform(0, -0.6, 0, 26, 1.2, 26, this.matDeckMain, this.matNeonCyan);
       this._addBox(0, 0.2, 0, 6.4, 0.4, 6.4, this.matTrim);
       this._addVisualPlate(0, 0.42, 0, 3.0, 3.0, this._createRuneMat(1, 1));
-
       this._addCanopy(0, 0.0, 0, 8.2, 8.2, 4.4, this.matDeckMain, this.matNeonCyan);
 
       this._addPillar(-10.8, 0.0, -10.8, 1.15, 4.4, this.matNeonCyan);
@@ -134,9 +104,6 @@
       this._addBarrier(8.4, 0.0, -4.4, 0.85, 1.65, 2.8, this.matNeonPurple);
       this._addBarrier(8.4, 0.0, 4.4, 0.85, 1.65, 2.8, this.matNeonPurple);
 
-      // =========================================================
-      // 2. KŁADKI, BARIERKI MOSTOWE I PLATFORMY PÓŁNOC / POŁUDNIE
-      // =========================================================
       this._addPlatform(0, -0.25, -20, 4.2, 0.5, 14, this.matTrim, this.matNeonCyan);
       this._addBarrier(-1.75, 0.0, -17.5, 0.35, 1.25, 3.4, this.matNeonCyan);
       this._addBarrier(1.75, 0.0, -17.5, 0.35, 1.25, 3.4, this.matNeonCyan);
@@ -167,9 +134,6 @@
       this._addBarrier(-3.6, 4.5, 48.5, 0.75, 2.0, 3.2, this.matNeonCyan);
       this._addBarrier(3.6, 4.5, 48.5, 0.75, 2.0, 3.2, this.matNeonCyan);
 
-      // =========================================================
-      // 3. PLATFORMY SKRZYDŁOWE WSCHÓD I ZACHÓD (X = ±31, Y = 2.5)
-      // =========================================================
       this._addPlatform(-31, 2.0, 0, 16, 1.0, 22, this.matDeckWing, this.matNeonCyan);
       this._addCanopy(-31, 2.5, 0, 7.4, 12.6, 4.9, this.matDeckWing, this.matNeonCyan);
       this._addBarrier(-23.6, 2.5, -6.4, 0.75, 1.75, 4.4, this.matNeonCyan);
@@ -184,9 +148,6 @@
       this._addBarrier(38.4, 2.5, -6.4, 0.75, 1.75, 4.4, this.matNeonPurple);
       this._addBarrier(38.4, 2.5, 6.4, 0.75, 1.75, 4.4, this.matNeonPurple);
 
-      // =========================================================
-      // 4. PLATFORMY ZEWNĘTRZNE (BASTIONY I DALEKIE STACJE)
-      // =========================================================
       this._addPlatform(-48, 5.0, -48, 14, 1.0, 14, this.matDeckWing, this.matNeonGold);
       this._addPillar(-52.5, 5.5, -52.5, 1.2, 4.4, this.matNeonGold);
       this._addBarrier(-41.6, 5.5, -44.2, 0.75, 1.7, 3.8, this.matNeonGold);
@@ -217,17 +178,11 @@
       this._addBarrier(59.6, 7.0, -5.6, 0.85, 1.9, 4.2, this.matNeonCyan);
       this._addBarrier(59.6, 7.0, 5.6, 0.85, 1.9, 4.2, this.matNeonCyan);
 
-      // =========================================================
-      // 5. WYSOKA WYSPA QUAD DAMAGE (Y = 9.5, Z = -18.5)
-      // =========================================================
       this._addPlatform(0, 9.0, -18.5, 8.5, 1.0, 8.5, this.matDeckMain, this.matNeonPurple);
       this._addVisualPlate(0, 9.52, -18.5, 3.8, 3.8, this._createRuneMat(1, 1));
       this._addPillar(-3.2, 9.5, -15.3, 0.85, 3.6, this.matNeonPurple);
       this._addPillar(3.2, 9.5, -15.3, 0.85, 3.6, this.matNeonPurple);
 
-      // =========================================================
-      // 6. SKOCZNIE ORBITALNE
-      // =========================================================
       this._addJumpPad(0, 0.08, -6.5, 25.4, 0, -8.3, '#a84dff', '#e0aaff');
 
       this._addJumpPad(-10.5, 0.08, 0, 17.8, -16.9, 0, '#38d4ff', '#99ecff');
@@ -250,17 +205,11 @@
       this._addJumpPad(-43.2, 5.58, 48, 19.0, 25.6, -2.6, '#38d4ff', '#99ecff');
       this._addJumpPad(43.2, 5.58, 48, 19.0, -25.6, -2.6, '#38d4ff', '#99ecff');
 
-      // =========================================================
-      // 7. TELEPORTERY SLIPGATE
-      // =========================================================
       this._addTeleporter(0, 4.5, -49.5, new THREE.Vector3(0, 5.2, 41.0));
       this._addTeleporter(0, 4.5, 49.5, new THREE.Vector3(0, 5.2, -41.0));
       this._addTeleporter(-66.5, 7.0, 0, new THREE.Vector3(60.0, 7.6, 0));
       this._addTeleporter(66.5, 7.0, 0, new THREE.Vector3(-60.0, 7.6, 0));
 
-      // =========================================================
-      // 8. BOJE NAWIGACYJNE, BECZKI TNT I ZNAJDŹKI
-      // =========================================================
       const beaconCoords = [
         [-13, 1.5, -13, 0x38d4ff], [13, 1.5, -13, 0x38d4ff],
         [-13, 1.5, 13, 0x38d4ff],  [13, 1.5, 13, 0x38d4ff],
@@ -315,7 +264,6 @@
 
     _addBarrier(x, baseY, z, w, h, d, trimMat) {
       this._addBox(x, baseY + h / 2, z, w, h, d, this.matTrim);
-
       const stripe = new THREE.Mesh(new THREE.BoxGeometry(w + 0.06, 0.12, d + 0.06), trimMat);
       stripe.position.set(x, baseY + h - 0.18, z);
       this.group.add(stripe);
@@ -324,7 +272,6 @@
     _addCanopy(x, baseY, z, w, d, clearanceY, roofMat, trimMat) {
       const roofH = 0.38;
       const roofCenterY = baseY + clearanceY + roofH / 2;
-
       this._addBox(x, roofCenterY, z, w, roofH, d, roofMat);
 
       const borderT = 0.16;
@@ -351,22 +298,16 @@
 
     _createRuneMat(rx, ry) {
       const mapClone = this.runeTexData.map.clone();
-      mapClone.wrapS = THREE.RepeatWrapping;
-      mapClone.wrapT = THREE.RepeatWrapping;
-      mapClone.repeat.set(rx, ry);
-      mapClone.needsUpdate = true;
+      mapClone.wrapS = THREE.RepeatWrapping; mapClone.wrapT = THREE.RepeatWrapping;
+      mapClone.repeat.set(rx, ry); mapClone.needsUpdate = true;
 
       const emissiveClone = this.runeTexData.emissiveMap.clone();
-      emissiveClone.wrapS = THREE.RepeatWrapping;
-      emissiveClone.wrapT = THREE.RepeatWrapping;
-      emissiveClone.repeat.set(rx, ry);
-      emissiveClone.needsUpdate = true;
+      emissiveClone.wrapS = THREE.RepeatWrapping; emissiveClone.wrapT = THREE.RepeatWrapping;
+      emissiveClone.repeat.set(rx, ry); emissiveClone.needsUpdate = true;
 
       return new THREE.MeshStandardMaterial({
-        map: mapClone,
-        emissiveMap: emissiveClone,
-        emissive: new THREE.Color(0xc77dff),
-        emissiveIntensity: 1.5
+        map: mapClone, emissiveMap: emissiveClone,
+        emissive: new THREE.Color(0xc77dff), emissiveIntensity: 1.5
       });
     }
 
@@ -399,18 +340,12 @@
       this._applyBoxUV(geo, w, h, d, mat, 4.0);
       const mesh = new THREE.Mesh(geo, mat);
       mesh.position.set(x, y, z);
-      mesh.castShadow = true;
-      mesh.receiveShadow = true;
+      mesh.castShadow = true; mesh.receiveShadow = true;
       this.group.add(mesh);
 
       this.colliders.push({
-        minX: x - w / 2,
-        maxX: x + w / 2,
-        minY: y - h / 2,
-        maxY: y + h / 2,
-        minZ: z - d / 2,
-        maxZ: z + d / 2,
-        isRamp: false
+        minX: x - w / 2, maxX: x + w / 2, minY: y - h / 2, maxY: y + h / 2,
+        minZ: z - d / 2, maxZ: z + d / 2, isRamp: false
       });
       return mesh;
     }
@@ -428,15 +363,10 @@
       this.group.add(mesh);
 
       this.colliders.push({
-        minX: centerX - width / 2,
-        maxX: centerX + width / 2,
-        minY: yLow,
-        maxY: yHigh,
-        minZ: centerZ - length / 2,
-        maxZ: centerZ + length / 2,
-        isRamp: true,
-        rampAxis: 'z',
-        rampDir: dir
+        minX: centerX - width / 2, maxX: centerX + width / 2,
+        minY: yLow, maxY: yHigh,
+        minZ: centerZ - length / 2, maxZ: centerZ + length / 2,
+        isRamp: true, rampAxis: 'z', rampDir: dir
       });
     }
 
@@ -481,7 +411,6 @@
         const tip = new THREE.Mesh(tipGeo, new THREE.MeshBasicMaterial({ color: arrowHex }));
         tip.position.set(0, 0.22, 1.25);
         padGroup.add(tip);
-
         padGroup.rotation.y = Math.atan2(boostX, boostZ);
       }
 
@@ -518,47 +447,39 @@
         new THREE.MeshStandardMaterial({ map: tex, roughness: 0.6 })
       );
       mesh.position.set(x, y + 0.75, z);
-      mesh.castShadow = true;
-      mesh.receiveShadow = true;
+      mesh.castShadow = true; mesh.receiveShadow = true;
       this.group.add(mesh);
 
       this.barrels.push({
-        mesh,
-        pos: new THREE.Vector3(x, y + 0.75, z),
-        hp: 30,
-        alive: true,
-        respawnTimer: 0
+        mesh, pos: new THREE.Vector3(x, y + 0.75, z), hp: 30, alive: true, respawnTimer: 0
       });
     }
 
-    _addPickup(type, value, pos) {
-      let color = 0x38d46a;
-      let geo = new THREE.BoxGeometry(0.75, 0.75, 0.75);
-      if (type === 'armor') {
-        color = 0x3399ff;
-        geo = new THREE.OctahedronGeometry(0.55, 0);
-      } else if (type === 'ammo') {
-        color = 0xffbe33;
-        geo = new THREE.BoxGeometry(0.85, 0.5, 0.55);
-      } else if (type === 'quad') {
-        color = 0xa84dff;
-        geo = new THREE.OctahedronGeometry(0.78, 1);
+    _findPickupFloorY(pos) {
+      let bestY = -Infinity;
+      for (let i = 0; i < this.colliders.length; i++) {
+        const c = this.colliders[i];
+        if (c.isRamp) continue;
+        if (pos.x >= c.minX && pos.x <= c.maxX && pos.z >= c.minZ && pos.z <= c.maxZ) {
+          if (c.maxY <= pos.y + 0.05 && c.maxY > bestY) {
+            bestY = c.maxY;
+          }
+        }
       }
+      return bestY > -Infinity ? (bestY + 0.05) : (pos.y - 0.75);
+    }
 
-      const mesh = new THREE.Mesh(
-        geo,
-        new THREE.MeshStandardMaterial({
-          color,
-          emissive: color,
-          emissiveIntensity: type === 'quad' ? 1.0 : 0.5,
-          roughness: 0.3
-        })
-      );
-      mesh.position.copy(pos);
-      this.group.add(mesh);
+    _addPickup(type, value, pos) {
+      const floorY = this._findPickupFloorY(pos);
+      const vis = this.tex.createPickupVisual(type, value, pos, floorY);
+      this.group.add(vis.mesh, vis.padRing);
 
       this.pickups.push({
-        mesh,
+        mesh: vis.mesh,
+        padRing: vis.padRing,
+        padMat: vis.padMat,
+        labelSprite: vis.labelSprite,
+        spinParts: vis.spinParts,
         type,
         value,
         pos: pos.clone(),
@@ -600,7 +521,7 @@
       ctx.fillRect((half + 55) * scale, (half - 9) * scale, 14 * scale, 18 * scale);
     }
 
-    update(dt, time) {
+    update(dt, time, camPos = null) {
       for (const b of this.beacons) {
         b.crystal.rotation.y = time * 2.4 + b.phase;
         b.crystal.position.y = b.baseY + Math.sin(time * 3 + b.phase) * 0.2;
@@ -610,18 +531,7 @@
         tp.portal.rotation.z = time * 2.5;
       }
 
-      for (const p of this.pickups) {
-        if (p.active) {
-          p.mesh.rotation.y = time * 2.2;
-          p.mesh.position.y = p.pos.y + Math.sin(time * 3.5 + p.pos.x) * 0.14;
-        } else {
-          p.timer -= dt;
-          if (p.timer <= 0) {
-            p.active = true;
-            p.mesh.visible = true;
-          }
-        }
-      }
+      this.tex.updatePickups(this.pickups, dt, time, camPos);
 
       for (const b of this.barrels) {
         if (!b.alive) {

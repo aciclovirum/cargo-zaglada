@@ -2608,22 +2608,36 @@
       this.barrels.push({ mesh, pos: new THREE.Vector3(x, y + 0.75, z), hp: 30, alive: true, respawnTimer: 0 });
     }
 
-    _addPickup(type, value, pos) {
-      let color = 0x38d46a;
-      let geo = new THREE.BoxGeometry(0.75, 0.75, 0.75);
-      if (type === 'armor') { color = 0x3399ff; geo = new THREE.OctahedronGeometry(0.55, 0); }
-      else if (type === 'ammo') { color = 0xffbe33; geo = new THREE.BoxGeometry(0.85, 0.5, 0.55); }
-      else if (type === 'quad') { color = 0xb55cff; geo = new THREE.OctahedronGeometry(0.78, 1); }
+    _findPickupFloorY(pos) {
+      let bestY = -Infinity;
+      for (let i = 0; i < this.colliders.length; i++) {
+        const c = this.colliders[i];
+        if (c.isRamp) continue;
+        if (pos.x >= c.minX && pos.x <= c.maxX && pos.z >= c.minZ && pos.z <= c.maxZ) {
+          if (c.maxY <= pos.y + 0.05 && c.maxY > bestY) {
+            bestY = c.maxY;
+          }
+        }
+      }
+      return bestY > -Infinity ? (bestY + 0.05) : (pos.y - 0.75);
+    }
 
-      const mesh = new THREE.Mesh(
-        geo,
-        new THREE.MeshStandardMaterial({
-          color, emissive: color, emissiveIntensity: type === 'quad' ? 1.0 : 0.5, roughness: 0.3
-        })
-      );
-      mesh.position.copy(pos);
-      this.group.add(mesh);
-      this.pickups.push({ mesh, type, value, pos: pos.clone(), active: true, timer: 0 });
+    _addPickup(type, value, pos) {
+      const floorY = this._findPickupFloorY(pos);
+      const vis = this.tex.createPickupVisual(type, value, pos, floorY);
+      this.group.add(vis.mesh, vis.padRing);
+      this.pickups.push({
+        mesh: vis.mesh,
+        padRing: vis.padRing,
+        padMat: vis.padMat,
+        labelSprite: vis.labelSprite,
+        spinParts: vis.spinParts,
+        type,
+        value,
+        pos: pos.clone(),
+        active: true,
+        timer: 0
+      });
     }
 
     drawMinimap(ctx, w) {
@@ -2694,7 +2708,7 @@
       ctx.fill();
     }
 
-    update(dt, time) {
+    update(dt, time, camPos = null) {
       // Subtelne migotanie lamp sodowych
       for (const n of this.neonLights) {
         n.light.intensity = n.baseIntensity + Math.sin(time * 5.2 + n.phase) * 0.14;
@@ -2710,15 +2724,7 @@
       for (const tp of this.teleporters) {
         tp.portal.rotation.z = time * 2.2;
       }
-      for (const p of this.pickups) {
-        if (p.active) {
-          p.mesh.rotation.y = time * 2.2;
-          p.mesh.position.y = p.pos.y + Math.sin(time * 3.5 + p.pos.x) * 0.14;
-        } else {
-          p.timer -= dt;
-          if (p.timer <= 0) { p.active = true; p.mesh.visible = true; }
-        }
-      }
+      this.tex.updatePickups(this.pickups, dt, time, camPos);
       for (const b of this.barrels) {
         if (!b.alive) {
           b.respawnTimer -= dt;

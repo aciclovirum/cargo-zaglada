@@ -20,7 +20,6 @@
       this.torchLights = [];
       this.lavaMesh = null;
 
-      // Punkty odradzania: dziedziniec, krużganki, tunele w murach oraz katakumby podziemne
       this.spawnPoints = [
         new THREE.Vector3(-23, 0.1, -23),
         new THREE.Vector3(23, 0.1, -23),
@@ -61,23 +60,13 @@
       return out;
     }
 
-    // Dopasowuje współrzędne UV bryły do jej rzeczywistych wymiarów w metrach (eliminuje rozciąganie tekstur)
     _applyBoxUV(geo, w, h, d, mat, tileMeters = 4.0) {
       if (!mat || !mat.map) return;
       const uv = geo.attributes.uv;
       if (!uv) return;
       const rx = (mat.map.repeat && mat.map.repeat.x) ? mat.map.repeat.x : 1;
       const ry = (mat.map.repeat && mat.map.repeat.y) ? mat.map.repeat.y : 1;
-
-      const faces = [
-        [d, h], // +X
-        [d, h], // -X
-        [w, d], // +Y
-        [w, d], // -Y
-        [w, h], // +Z
-        [w, h]  // -Z
-      ];
-
+      const faces = [[d, h], [d, h], [w, d], [w, d], [w, h], [w, h]];
       for (let f = 0; f < 6; f++) {
         const su = faces[f][0] / (tileMeters * rx);
         const sv = faces[f][1] / (tileMeters * ry);
@@ -96,48 +85,33 @@
       const rune = this.tex.getRuneWallTexture();
 
       this.matFloor = new THREE.MeshStandardMaterial({
-        map: stone4.map,
-        bumpMap: stone4.bumpMap,
-        bumpScale: 0.08,
-        roughnessMap: stone4.roughnessMap,
-        metalnessMap: stone4.metalnessMap,
-        roughness: 1.0,
-        metalness: 1.0
+        map: stone4.map, bumpMap: stone4.bumpMap, bumpScale: 0.08,
+        roughnessMap: stone4.roughnessMap, metalnessMap: stone4.metalnessMap,
+        roughness: 1.0, metalness: 1.0
       });
       this.matWall = new THREE.MeshStandardMaterial({
-        map: stone1.map,
-        bumpMap: stone1.bumpMap,
-        bumpScale: 0.1,
-        roughnessMap: stone1.roughnessMap,
-        metalnessMap: stone1.metalnessMap,
-        roughness: 1.0,
-        metalness: 1.0
+        map: stone1.map, bumpMap: stone1.bumpMap, bumpScale: 0.1,
+        roughnessMap: stone1.roughnessMap, metalnessMap: stone1.metalnessMap,
+        roughness: 1.0, metalness: 1.0
       });
       this.matMetal = new THREE.MeshStandardMaterial({
-        map: metal.map,
-        bumpMap: metal.bumpMap || null,
-        bumpScale: 0.05,
-        roughnessMap: metal.roughnessMap,
-        metalnessMap: metal.metalnessMap,
-        roughness: 1.0,
-        metalness: 1.0
+        map: metal.map, bumpMap: metal.bumpMap || null, bumpScale: 0.05,
+        roughnessMap: metal.roughnessMap, metalnessMap: metal.metalnessMap,
+        roughness: 1.0, metalness: 1.0
       });
 
       this.runeTexData = rune;
       this.matRune = this._createRuneMat(1, 1);
 
-      // =========================================================
-      // 1. GŁÓWNA PODŁOGA DZIEDZIŃCA 144x144 (Y = -1.0 .. 0.0)
-      // =========================================================
       let courtyardRects = [[-72, 72, -72, 72]];
       const floorCutouts = [
-        [-12, 12, -12, 12],        // Centralna kaldera lawy
-        [-46, -40, -22, -6],       // Zejście podziemne Zachód
-        [40, 46, 6, 22],           // Zejście podziemne Wschód
-        [6, 22, -46, -40],         // Zejście podziemne Północ-Wschód
-        [-22, -6, 40, 46],         // Zejście podziemne Południe-Zachód
-        [-2.6, 2.6, -42.5, -35.5], // Szyb wyrzutni z podziemi Północ
-        [-2.6, 2.6, 35.5, 42.5]    // Szyb wyrzutni z podziemi Południe
+        [-12, 12, -12, 12],
+        [-46, -40, -22, -6],
+        [40, 46, 6, 22],
+        [6, 22, -46, -40],
+        [-22, -6, 40, 46],
+        [-2.6, 2.6, -42.5, -35.5],
+        [-2.6, 2.6, 35.5, 42.5]
       ];
       for (const hole of floorCutouts) {
         courtyardRects = this._subtractRect(courtyardRects, hole);
@@ -153,9 +127,6 @@
         this._addBox(0, 0.18, zCenter - zSign * 3.7, 6.1, 0.36, 0.4, this.matMetal);
       }
 
-      // =========================================================
-      // 2. CENTRALNA MISA LAWY (24x24) + MOSTY + OŁTARZ Z FIOLETOWYM LOGO
-      // =========================================================
       this._addBox(0, -1.8, 0, 26, 0.8, 26, this.matWall);
       const lavaTex = this.tex.getLavaTexture();
       const lavaMat = new THREE.MeshBasicMaterial({ map: lavaTex });
@@ -170,14 +141,8 @@
       this._addBox(0, 0.25, 0, 6.0, 0.5, 6.0, this.matMetal);
       this._addVisualPlate(0, 0.52, 0, 3.0, 3.0, this._createRuneMat(1, 1));
 
-      // =========================================================
-      // 3. NIEZADASZONE LABIRYNTY TAKTYCZNE NA DZIEDZIŃCU
-      // =========================================================
       this._buildRooflessMazes();
 
-      // =========================================================
-      // 4. TUNELE PODZIEMNE (POZIOM Y = -5.5)
-      // =========================================================
       this._addBox(0, -5.9, 0, 104, 0.8, 104, this.matFloor);
 
       let ugSolidBlocks = [[-51, 51, -51, 51]];
@@ -210,10 +175,7 @@
         ugPillar.position.set(px, -3.25, pz);
         this.group.add(ugPillar);
         this.colliders.push({
-          minX: px - 0.9, maxX: px + 0.9,
-          minY: -5.5, maxY: -1.0,
-          minZ: pz - 0.9, maxZ: pz + 0.9,
-          isRamp: false
+          minX: px - 0.9, maxX: px + 0.9, minY: -5.5, maxY: -1.0, minZ: pz - 0.9, maxZ: pz + 0.9, isRamp: false
         });
       }
       this._addTorch(-43, -2.2, -30);
@@ -221,9 +183,6 @@
       this._addTorch(30, -2.2, -43);
       this._addTorch(-30, -2.2, 43);
 
-      // =========================================================
-      // 5. TUNELE W ŚCIANACH / KAZAMATY FORTECY (|X| i |Z| = 72..80)
-      // =========================================================
       this._addBox(0, 5.0, -79.5, 160, 22, 1.0, this.matWall);
       this._addBox(0, 5.0, 79.5, 160, 22, 1.0, this.matWall);
       this._addBox(-79.5, 5.0, 0, 1.0, 22, 160, this.matWall);
@@ -246,9 +205,6 @@
         this._addTorch(76, 3.3, pos);
       }
 
-      // =========================================================
-      // 6. GÓRNE KRUŻGANKI (2. PIĘTRO, Y = 6.5) + SOLIDNE RAMPY
-      // =========================================================
       let upperGalleryRects = [
         [-79, 79, -79, -56],
         [-79, 79, 56, 79],
@@ -267,9 +223,6 @@
       this._addRampX(-49.0, 0.0, 6.5, 30, 14.0, 5.5, -1, this.matMetal);
       this._addRampX(49.0, 0.0, 6.5, -30, 14.0, 5.5, 1, this.matMetal);
 
-      // =========================================================
-      // 7. KOLUMNY KATEDRY, WIEŻE STRAŻNICZE, KIERUNKOWE SKOCZNIE I TELEPORTY
-      // =========================================================
       const pillars = [
         [-18, -18], [18, -18], [-18, 18], [18, 18],
         [-30, 0], [30, 0], [0, -30], [0, 30],
@@ -291,7 +244,6 @@
       this._addBox(64, 11.75, 64, 14, 0.5, 14, this.matWall);
       this._addVisualPlate(64, 12.02, 64, 4.8, 4.8, this._createRuneMat(2, 2));
 
-      // Kierunkowe skocznie
       this._addJumpPad(-49.0, 0.08, -24.0, 20.5, -15.0, 0.0, '#ff9914', '#ffbb33');
       this._addJumpPad(49.0, 0.08, 24.0, 20.5, 15.0, 0.0, '#ff9914', '#ffbb33');
       this._addJumpPad(24.0, 0.08, -49.0, 20.5, 0.0, -15.0, '#ff9914', '#ffbb33');
@@ -309,13 +261,11 @@
       this._addTeleporter(-75.5, 0.1, -75.5, new THREE.Vector3(-64, 12.6, -64));
       this._addTeleporter(75.5, 0.1, 75.5, new THREE.Vector3(64, 12.6, 64));
 
-      // Osłony taktyczne
       this._addBox(-20, 1.2, -52, 4.5, 2.4, 1.5, this.matMetal);
       this._addBox(20, 1.2, 52, 4.5, 2.4, 1.5, this.matMetal);
       this._addBox(-52, 1.2, 20, 1.5, 2.4, 4.5, this.matMetal);
       this._addBox(52, 1.2, -20, 1.5, 2.4, 4.5, this.matMetal);
 
-      // Beczki
       const barrelCoords = [
         [-15, 0, -34], [-13.5, 0, -35],
         [15, 0, 34], [13.5, 0, 35],
@@ -326,7 +276,6 @@
       ];
       barrelCoords.forEach(([bx, by, bz]) => this._addBarrel(bx, by, bz));
 
-      // Znajdźki
       this._addPickup('quad', 15, new THREE.Vector3(0, 1.3, 0));
       this._addPickup('health', 25, new THREE.Vector3(-24, 0.8, 0));
       this._addPickup('health', 25, new THREE.Vector3(24, 0.8, 0));
@@ -364,7 +313,6 @@
         this.group.add(cap);
       };
 
-      // 1. Labirynt NW
       addWall(-44.0, -40.6, 8.0, 0.8);
       addWall(-32.0, -40.6, 8.0, 0.8);
       addWall(-43.0, -24.4, 10.0, 0.8);
@@ -377,7 +325,6 @@
       addWall(-42.5, -29.4, 0.8, 5.6);
       addWall(-35.5, -29.4, 7.0, 0.8);
 
-      // 2. Labirynt SE
       addWall(44.0, 40.6, 8.0, 0.8);
       addWall(32.0, 40.6, 8.0, 0.8);
       addWall(43.0, 24.4, 10.0, 0.8);
@@ -390,7 +337,6 @@
       addWall(42.5, 29.4, 0.8, 5.6);
       addWall(35.5, 29.4, 7.0, 0.8);
 
-      // 3. Labirynt NE
       addWall(29.0, -37.6, 10.0, 0.8);
       addWall(35.0, -22.4, 10.0, 0.8);
       addWall(24.4, -32.0, 0.8, 12.0);
@@ -399,7 +345,6 @@
       addWall(33.0, -26.8, 6.8, 0.8);
       addWall(28.4, -29.0, 0.8, 4.4);
 
-      // 4. Labirynt SW
       addWall(-29.0, 37.6, 10.0, 0.8);
       addWall(-35.0, 22.4, 10.0, 0.8);
       addWall(-24.4, 32.0, 0.8, 12.0);
@@ -424,21 +369,14 @@
       };
 
       const solidSpans = [
-        [-72, -51],
-        [-45, -27],
-        [-21, -3],
-        [3, 21],
-        [27, 45],
-        [51, 72]
+        [-72, -51], [-45, -27], [-21, -3], [3, 21], [27, 45], [51, 72]
       ];
       for (const [s0, s1] of solidSpans) {
         placeSegment(s0, s1, 0, 4.8);
       }
-
       for (const [g0, g1] of [[-51, -45], [-3, 3], [45, 51]]) {
         placeSegment(g0, g1, 3.8, 4.8);
       }
-
       for (const [w0, w1] of [[-27, -21], [21, 27]]) {
         placeSegment(w0, w1, 0, 1.15);
         placeSegment(w0, w1, 3.4, 4.8);
@@ -447,34 +385,24 @@
 
     _createRuneMat(rx, ry) {
       const mapClone = this.runeTexData.map.clone();
-      mapClone.wrapS = THREE.RepeatWrapping;
-      mapClone.wrapT = THREE.RepeatWrapping;
-      mapClone.repeat.set(rx, ry);
-      mapClone.needsUpdate = true;
+      mapClone.wrapS = THREE.RepeatWrapping; mapClone.wrapT = THREE.RepeatWrapping;
+      mapClone.repeat.set(rx, ry); mapClone.needsUpdate = true;
 
       const emissiveClone = this.runeTexData.emissiveMap.clone();
-      emissiveClone.wrapS = THREE.RepeatWrapping;
-      emissiveClone.wrapT = THREE.RepeatWrapping;
-      emissiveClone.repeat.set(rx, ry);
-      emissiveClone.needsUpdate = true;
+      emissiveClone.wrapS = THREE.RepeatWrapping; emissiveClone.wrapT = THREE.RepeatWrapping;
+      emissiveClone.repeat.set(rx, ry); emissiveClone.needsUpdate = true;
 
       const matOpts = {
-        map: mapClone,
-        emissiveMap: emissiveClone,
-        emissive: new THREE.Color(0xc77dff),
-        emissiveIntensity: 1.45
+        map: mapClone, emissiveMap: emissiveClone,
+        emissive: new THREE.Color(0xc77dff), emissiveIntensity: 1.45
       };
-
       if (this.runeTexData.bumpMap) {
         const bumpClone = this.runeTexData.bumpMap.clone();
-        bumpClone.wrapS = THREE.RepeatWrapping;
-        bumpClone.wrapT = THREE.RepeatWrapping;
-        bumpClone.repeat.set(rx, ry);
-        bumpClone.needsUpdate = true;
+        bumpClone.wrapS = THREE.RepeatWrapping; bumpClone.wrapT = THREE.RepeatWrapping;
+        bumpClone.repeat.set(rx, ry); bumpClone.needsUpdate = true;
         matOpts.bumpMap = bumpClone;
         matOpts.bumpScale = 0.08;
       }
-
       return new THREE.MeshStandardMaterial(matOpts);
     }
 
@@ -491,14 +419,10 @@
       const baseGeo = new THREE.BoxGeometry(2.7, 0.7, 2.7);
       this._applyBoxUV(baseGeo, 2.7, 0.7, 2.7, this.matWall, 4.0);
       const base = new THREE.Mesh(baseGeo, this.matWall);
-      base.position.set(x, 0.35, z);
-      base.castShadow = true;
-      base.receiveShadow = true;
+      base.position.set(x, 0.35, z); base.castShadow = true; base.receiveShadow = true;
 
       const shaft = new THREE.Mesh(new THREE.BoxGeometry(2.4, 9.6, 2.4), matTiled);
-      shaft.position.set(x, 5.5, z);
-      shaft.castShadow = true;
-      shaft.receiveShadow = true;
+      shaft.position.set(x, 5.5, z); shaft.castShadow = true; shaft.receiveShadow = true;
 
       const bandGeo = new THREE.BoxGeometry(2.56, 0.28, 2.56);
       this._applyBoxUV(bandGeo, 2.56, 0.28, 2.56, this.matMetal, 4.0);
@@ -508,20 +432,11 @@
       const capGeo = new THREE.BoxGeometry(2.7, 0.7, 2.7);
       this._applyBoxUV(capGeo, 2.7, 0.7, 2.7, this.matWall, 4.0);
       const cap = new THREE.Mesh(capGeo, this.matWall);
-      cap.position.set(x, 10.65, z);
-      cap.castShadow = true;
-      cap.receiveShadow = true;
+      cap.position.set(x, 10.65, z); cap.castShadow = true; cap.receiveShadow = true;
 
       this.group.add(base, shaft, band, cap);
-
       this.colliders.push({
-        minX: x - 1.2,
-        maxX: x + 1.2,
-        minY: 0,
-        maxY: 11,
-        minZ: z - 1.2,
-        maxZ: z + 1.2,
-        isRamp: false
+        minX: x - 1.2, maxX: x + 1.2, minY: 0, maxY: 11, minZ: z - 1.2, maxZ: z + 1.2, isRamp: false
       });
     }
 
@@ -530,18 +445,12 @@
       this._applyBoxUV(geo, w, h, d, mat, 4.0);
       const mesh = new THREE.Mesh(geo, mat);
       mesh.position.set(x, y, z);
-      mesh.castShadow = true;
-      mesh.receiveShadow = true;
+      mesh.castShadow = true; mesh.receiveShadow = true;
       this.group.add(mesh);
 
       this.colliders.push({
-        minX: x - w / 2,
-        maxX: x + w / 2,
-        minY: y - h / 2,
-        maxY: y + h / 2,
-        minZ: z - d / 2,
-        maxZ: z + d / 2,
-        isRamp: false
+        minX: x - w / 2, maxX: x + w / 2, minY: y - h / 2, maxY: y + h / 2,
+        minZ: z - d / 2, maxZ: z + d / 2, isRamp: false
       });
       return mesh;
     }
@@ -559,29 +468,18 @@
 
     _addRampZ(centerX, yLow, yHigh, centerZ, width, length, dir, mat) {
       const h = yHigh - yLow;
-      const z0 = centerZ - length / 2;
-      const z1 = centerZ + length / 2;
-
       const shape = new THREE.Shape();
-      if (dir > 0) {
-        shape.moveTo(-length / 2, 0);
-        shape.lineTo(length / 2, 0);
-        shape.lineTo(length / 2, h);
-        shape.closePath();
-      } else {
-        shape.moveTo(-length / 2, 0);
-        shape.lineTo(length / 2, 0);
-        shape.lineTo(-length / 2, h);
-        shape.closePath();
-      }
+      shape.moveTo(-length / 2, 0);
+      shape.lineTo(length / 2, 0);
+      shape.lineTo(dir > 0 ? length / 2 : -length / 2, h);
+      shape.closePath();
 
       const geo = new THREE.ExtrudeGeometry(shape, { depth: width, bevelEnabled: false });
       geo.rotateY(-Math.PI / 2);
       this._scaleExtrudeUV(geo, this.matWall, 4.0);
       const mesh = new THREE.Mesh(geo, this.matWall);
       mesh.position.set(centerX + width / 2, yLow, centerZ);
-      mesh.castShadow = true;
-      mesh.receiveShadow = true;
+      mesh.castShadow = true; mesh.receiveShadow = true;
       this.group.add(mesh);
 
       const angle = Math.atan2(h, length);
@@ -595,42 +493,26 @@
       this.group.add(deck);
 
       this.colliders.push({
-        minX: centerX - width / 2,
-        maxX: centerX + width / 2,
-        minY: yLow,
-        maxY: yHigh,
-        minZ: z0,
-        maxZ: z1,
-        isRamp: true,
-        rampAxis: 'z',
-        rampDir: dir
+        minX: centerX - width / 2, maxX: centerX + width / 2,
+        minY: yLow, maxY: yHigh,
+        minZ: centerZ - length / 2, maxZ: centerZ + length / 2,
+        isRamp: true, rampAxis: 'z', rampDir: dir
       });
     }
 
     _addRampX(centerX, yLow, yHigh, centerZ, length, width, dir, mat) {
       const h = yHigh - yLow;
-      const x0 = centerX - length / 2;
-      const x1 = centerX + length / 2;
-
       const shape = new THREE.Shape();
-      if (dir > 0) {
-        shape.moveTo(-length / 2, 0);
-        shape.lineTo(length / 2, 0);
-        shape.lineTo(length / 2, h);
-        shape.closePath();
-      } else {
-        shape.moveTo(-length / 2, 0);
-        shape.lineTo(length / 2, 0);
-        shape.lineTo(-length / 2, h);
-        shape.closePath();
-      }
+      shape.moveTo(-length / 2, 0);
+      shape.lineTo(length / 2, 0);
+      shape.lineTo(dir > 0 ? length / 2 : -length / 2, h);
+      shape.closePath();
 
       const geo = new THREE.ExtrudeGeometry(shape, { depth: width, bevelEnabled: false });
       this._scaleExtrudeUV(geo, this.matWall, 4.0);
       const mesh = new THREE.Mesh(geo, this.matWall);
       mesh.position.set(centerX, yLow, centerZ - width / 2);
-      mesh.castShadow = true;
-      mesh.receiveShadow = true;
+      mesh.castShadow = true; mesh.receiveShadow = true;
       this.group.add(mesh);
 
       const angle = Math.atan2(h, length);
@@ -644,15 +526,10 @@
       this.group.add(deck);
 
       this.colliders.push({
-        minX: x0,
-        maxX: x1,
-        minY: yLow,
-        maxY: yHigh,
-        minZ: centerZ - width / 2,
-        maxZ: centerZ + width / 2,
-        isRamp: true,
-        rampAxis: 'x',
-        rampDir: dir
+        minX: centerX - length / 2, maxX: centerX + length / 2,
+        minY: yLow, maxY: yHigh,
+        minZ: centerZ - width / 2, maxZ: centerZ + width / 2,
+        isRamp: true, rampAxis: 'x', rampDir: dir
       });
     }
 
@@ -697,7 +574,6 @@
         const tip = new THREE.Mesh(tipGeo, new THREE.MeshBasicMaterial({ color: arrowHex }));
         tip.position.set(0, 0.22, 1.25);
         padGroup.add(tip);
-
         padGroup.rotation.y = Math.atan2(boostX, boostZ);
       }
 
@@ -736,47 +612,39 @@
         new THREE.MeshStandardMaterial({ map: tex, roughness: 0.6 })
       );
       mesh.position.set(x, y + 0.75, z);
-      mesh.castShadow = true;
-      mesh.receiveShadow = true;
+      mesh.castShadow = true; mesh.receiveShadow = true;
       this.group.add(mesh);
 
       this.barrels.push({
-        mesh,
-        pos: new THREE.Vector3(x, y + 0.75, z),
-        hp: 30,
-        alive: true,
-        respawnTimer: 0
+        mesh, pos: new THREE.Vector3(x, y + 0.75, z), hp: 30, alive: true, respawnTimer: 0
       });
     }
 
-    _addPickup(type, value, pos) {
-      let color = 0x38d46a;
-      let geo = new THREE.BoxGeometry(0.75, 0.75, 0.75);
-      if (type === 'armor') {
-        color = 0x3399ff;
-        geo = new THREE.OctahedronGeometry(0.55, 0);
-      } else if (type === 'ammo') {
-        color = 0xffbe33;
-        geo = new THREE.BoxGeometry(0.85, 0.5, 0.55);
-      } else if (type === 'quad') {
-        color = 0x4da6ff;
-        geo = new THREE.OctahedronGeometry(0.75, 1);
+    _findPickupFloorY(pos) {
+      let bestY = -Infinity;
+      for (let i = 0; i < this.colliders.length; i++) {
+        const c = this.colliders[i];
+        if (c.isRamp) continue;
+        if (pos.x >= c.minX && pos.x <= c.maxX && pos.z >= c.minZ && pos.z <= c.maxZ) {
+          if (c.maxY <= pos.y + 0.05 && c.maxY > bestY) {
+            bestY = c.maxY;
+          }
+        }
       }
+      return bestY > -Infinity ? (bestY + 0.05) : (pos.y - 0.75);
+    }
 
-      const mesh = new THREE.Mesh(
-        geo,
-        new THREE.MeshStandardMaterial({
-          color,
-          emissive: color,
-          emissiveIntensity: type === 'quad' ? 0.9 : 0.45,
-          roughness: 0.3
-        })
-      );
-      mesh.position.copy(pos);
-      this.group.add(mesh);
+    _addPickup(type, value, pos) {
+      const floorY = this._findPickupFloorY(pos);
+      const vis = this.tex.createPickupVisual(type, value, pos, floorY);
+      this.group.add(vis.mesh, vis.padRing);
 
       this.pickups.push({
-        mesh,
+        mesh: vis.mesh,
+        padRing: vis.padRing,
+        padMat: vis.padMat,
+        labelSprite: vis.labelSprite,
+        spinParts: vis.spinParts,
         type,
         value,
         pos: pos.clone(),
@@ -811,17 +679,15 @@
       ctx.lineWidth = Math.max(1.5, 4 * scale);
       ctx.strokeRect((half - 43) * scale, (half - 43) * scale, 86 * scale, 86 * scale);
       ctx.beginPath();
-      ctx.moveTo((half - 43) * scale, half * scale);
-      ctx.lineTo((half + 43) * scale, half * scale);
-      ctx.moveTo(half * scale, (half - 43) * scale);
-      ctx.lineTo(half * scale, (half + 43) * scale);
+      ctx.moveTo((half - 43) * scale, half * scale); ctx.lineTo((half + 43) * scale, half * scale);
+      ctx.moveTo(half * scale, (half - 43) * scale); ctx.lineTo(half * scale, (half + 43) * scale);
       ctx.stroke();
 
       ctx.fillStyle = '#a82808';
       ctx.fillRect((half - 12) * scale, (half - 12) * scale, 24 * scale, 24 * scale);
     }
 
-    update(dt, time) {
+    update(dt, time, camPos = null) {
       if (this.lavaMesh) {
         this.lavaMesh.material.map.offset.x = Math.sin(time * 0.25) * 0.15;
         this.lavaMesh.material.map.offset.y = time * 0.06;
@@ -836,18 +702,7 @@
         tp.portal.rotation.z = time * 2.2;
       }
 
-      for (const p of this.pickups) {
-        if (p.active) {
-          p.mesh.rotation.y = time * 2.2;
-          p.mesh.position.y = p.pos.y + Math.sin(time * 3.5 + p.pos.x) * 0.14;
-        } else {
-          p.timer -= dt;
-          if (p.timer <= 0) {
-            p.active = true;
-            p.mesh.visible = true;
-          }
-        }
-      }
+      this.tex.updatePickups(this.pickups, dt, time, camPos);
 
       for (const b of this.barrels) {
         if (!b.alive) {

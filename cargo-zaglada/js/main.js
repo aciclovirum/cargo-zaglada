@@ -1057,6 +1057,46 @@
       this._annTimer = setTimeout(() => el.classList.add('hidden'), 2600);
     }
 
+    _showPickupToast(text, colorHex) {
+      let el = document.getElementById('pickup-toast');
+      if (!el) {
+        el = document.createElement('div');
+        el.id = 'pickup-toast';
+        Object.assign(el.style, {
+          position: 'fixed',
+          left: '50%',
+          bottom: '108px',
+          transform: 'translateX(-50%)',
+          padding: '8px 20px',
+          borderRadius: '6px',
+          background: 'rgba(10, 14, 22, 0.86)',
+          fontFamily: 'monospace, sans-serif',
+          fontSize: '18px',
+          fontWeight: 'bold',
+          letterSpacing: '1px',
+          pointerEvents: 'none',
+          zIndex: '45',
+          transition: 'opacity 0.22s ease, transform 0.22s ease',
+          opacity: '0'
+        });
+        document.body.appendChild(el);
+      }
+
+      el.textContent = text;
+      el.style.color = '#ffffff';
+      el.style.border = `2px solid ${colorHex}`;
+      el.style.boxShadow = `0 0 18px ${colorHex}88`;
+      el.style.textShadow = `0 0 10px ${colorHex}`;
+      el.style.opacity = '1';
+      el.style.transform = 'translateX(-50%) translateY(0px)';
+
+      clearTimeout(this._pickupToastTimer);
+      this._pickupToastTimer = setTimeout(() => {
+        el.style.opacity = '0';
+        el.style.transform = 'translateX(-50%) translateY(8px)';
+      }, 1500);
+    }
+
     _pushFeed(text) {
       const feed = document.getElementById('event-feed');
       const div = document.createElement('div');
@@ -1363,7 +1403,7 @@
       const elapsed = now / 1000;
 
       if (this.map) {
-        this.map.update(dt, elapsed);
+        this.map.update(dt, elapsed, this.camera.position);
         // Zachowaj mnożnik siły oświetlenia również dla migoczących pochodni i latarń
         if (this.map.torchLights) {
           for (const t of this.map.torchLights) {
@@ -1537,20 +1577,29 @@
           this._takeDamage(9999, 'Otchłań Kosmosu', false, true);
         },
         onPickup: (p) => {
+          let flashRgba = 'rgba(255, 200, 90, 0.24)';
           if (p.type === 'health') {
             if (this.player.hp >= cfg.MAX_HEALTH) return false;
             this.player.hp = Math.min(cfg.MAX_HEALTH, this.player.hp + p.value);
+            flashRgba = 'rgba(56, 212, 106, 0.26)';
+            this._showPickupToast(`+${p.value} ZDROWIA`, '#38d46a');
           } else if (p.type === 'armor') {
             if (this.player.armor >= cfg.MAX_ARMOR) return false;
             this.player.armor = Math.min(cfg.MAX_ARMOR, this.player.armor + p.value);
+            flashRgba = 'rgba(56, 166, 255, 0.26)';
+            this._showPickupToast(`+${p.value} PANCERZA`, '#38a6ff');
           } else if (p.type === 'ammo') {
             this.weapons.addAmmo(p.value);
+            flashRgba = 'rgba(255, 190, 51, 0.26)';
+            this._showPickupToast(`+${p.value} AMUNICJI`, '#ffbe33');
           } else if (p.type === 'quad') {
             this.player.quadTimer = p.value;
+            flashRgba = 'rgba(199, 125, 255, 0.34)';
             this._announce('QUAD DAMAGE — 4X OBRAŻEŃ!');
+            this._showPickupToast('QUAD DAMAGE — 4X OBRAŻEŃ!', '#c77dff');
           }
           this.audio.playPickup();
-          this._flashScreen('rgba(255, 200, 90, 0.22)');
+          this._flashScreen(flashRgba);
           return true;
         }
       });
