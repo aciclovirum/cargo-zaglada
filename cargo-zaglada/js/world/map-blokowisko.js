@@ -1389,60 +1389,86 @@
     _addTree(x, z, kind = 'birch', height = 9.5, seed = 0) {
       const grp = new THREE.Group();
       grp.position.set(x, 0, z);
+      grp.rotation.y = seed;
 
       const isBirch = kind === 'birch';
       const barkMat = isBirch ? this.matBirchBark : this.matPoplarBark;
       const leafMat = isBirch ? this.matFoliageBirch : this.matFoliagePoplar;
 
-      // Lekko krzywy pień z 2 segmentów (smukły, nie zasłania walki)
-      const h1 = height * 0.55;
-      const h2 = height * 0.45;
-      const leanX = Math.sin(seed * 2.1) * 0.09;
-      const leanZ = Math.cos(seed * 1.7) * 0.09;
+      // Jeden prosty, ciągły pień dokładnie na osi (0, y, 0) — zero przesunięcia korony
+      const trunkH = height * (isBirch ? 0.86 : 0.90);
 
-      const t1 = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.27, h1, 8), barkMat);
-      t1.position.set(0, h1 / 2, 0);
-      t1.rotation.set(leanZ, 0, leanX);
-      t1.castShadow = true;
-      grp.add(t1);
+      // Poszerzona nasada korzeniowa przy ziemi
+      const flare = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.40, 0.55, 8), barkMat);
+      flare.position.y = 0.275;
+      flare.receiveShadow = true;
+      grp.add(flare);
 
-      const midX = -Math.sin(leanX) * h1;
-      const midZ = Math.sin(leanZ) * h1;
-      const t2 = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.18, h2, 7), barkMat);
-      t2.position.set(midX, h1 + h2 / 2 - 0.15, midZ);
-      t2.rotation.set(-leanZ * 0.6, 0, -leanX * 0.6);
-      t2.castShadow = true;
-      grp.add(t2);
+      // Główny pień zwężający się ku czubkowi
+      const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.27, trunkH, 10), barkMat);
+      trunk.position.y = trunkH / 2;
+      trunk.castShadow = true;
+      trunk.receiveShadow = true;
+      grp.add(trunk);
 
-      // Rzadka, jesienno-szara korona wysoko nad ziemią (Y > 5.5 m)
-      const crownGeo = new THREE.DodecahedronGeometry(1.45, 0);
+      // Konary rozchodzące się symetrycznie ze środka pnia (osobny pivot Y + przechył Z)
+      const branchGeo = new THREE.CylinderGeometry(0.025, 0.065, 1.55, 6);
+      branchGeo.translate(0, 0.775, 0);
+      const branchHeights = isBirch ? [0.58, 0.68, 0.78] : [0.46, 0.60, 0.74];
+      for (let tier = 0; tier < branchHeights.length; tier++) {
+        const by = trunkH * branchHeights[tier];
+        for (let b = 0; b < 3; b++) {
+          const bPivot = new THREE.Group();
+          bPivot.position.set(0, by, 0);
+          bPivot.rotation.y = tier * 1.05 + b * ((Math.PI * 2) / 3);
+
+          const branch = new THREE.Mesh(branchGeo, barkMat);
+          branch.rotation.z = isBirch ? 0.62 : 0.42;
+          branch.scale.setScalar(1.0 - tier * 0.16);
+          bPivot.add(branch);
+          grp.add(bPivot);
+        }
+      }
+
+      // Korona z gładszych brył IcosahedronGeometry(1, 1) ułożonych idealnie symetrycznie wokół osi (0, y, 0)
+      const crownGeo = new THREE.IcosahedronGeometry(1.0, 1);
       const puffs = isBirch
         ? [
-            [0.0, 0.0, 0.0, 1.15, 1.35, 1.15],
-            [1.0, -1.1, 0.7, 0.85, 0.95, 0.85],
-            [-0.9, -0.7, -0.8, 0.90, 1.0, 0.90],
-            [0.4, 1.2, -0.4, 0.75, 0.95, 0.75]
+            [ 0.00, trunkH * 0.96,  0.00, 1.38, 1.48, 1.38],
+            [ 0.00, trunkH * 1.08,  0.00, 0.96, 1.08, 0.96],
+            [ 0.95, trunkH * 0.80,  0.00, 1.05, 1.06, 1.05],
+            [-0.95, trunkH * 0.82,  0.00, 1.05, 1.06, 1.05],
+            [ 0.00, trunkH * 0.78,  0.95, 1.05, 1.06, 1.05],
+            [ 0.00, trunkH * 0.84, -0.95, 1.05, 1.06, 1.05],
+            [ 0.62, trunkH * 0.94,  0.62, 0.86, 0.96, 0.86],
+            [-0.62, trunkH * 0.92, -0.62, 0.86, 0.96, 0.86]
           ]
         : [
-            [0.0, 0.2, 0.0, 1.0, 1.9, 1.0],
-            [0.7, -1.5, 0.5, 0.8, 1.3, 0.8],
-            [-0.7, -1.2, -0.6, 0.85, 1.4, 0.85],
-            [0.1, 1.9, 0.1, 0.7, 1.2, 0.7]
+            [ 0.00, trunkH * 0.56,  0.00, 1.25, 1.55, 1.25],
+            [ 0.00, trunkH * 0.74,  0.00, 1.30, 1.65, 1.30],
+            [ 0.00, trunkH * 0.90,  0.00, 1.05, 1.50, 1.05],
+            [ 0.00, trunkH * 1.04,  0.00, 0.74, 1.25, 0.74],
+            [ 0.58, trunkH * 0.65,  0.42, 0.86, 1.25, 0.86],
+            [-0.58, trunkH * 0.67, -0.42, 0.86, 1.25, 0.86],
+            [-0.42, trunkH * 0.80,  0.58, 0.80, 1.15, 0.80],
+            [ 0.42, trunkH * 0.82, -0.58, 0.80, 1.15, 0.80]
           ];
 
       for (const [ox, oy, oz, sx, sy, sz] of puffs) {
         const puff = new THREE.Mesh(crownGeo, leafMat);
-        puff.position.set(midX + ox, height - 1.6 + oy, midZ + oz);
+        puff.position.set(ox, oy, oz);
         puff.scale.set(sx, sy, sz);
-        puff.rotation.set(seed + ox, seed * 2 + oz, oy);
+        puff.rotation.set(ox * 0.7, oy * 0.4, oz * 0.7);
+        puff.castShadow = true;
+        puff.receiveShadow = true;
         grp.add(puff);
       }
 
       this.group.add(grp);
       this.colliders.push({
-        minX: x - 0.32, maxX: x + 0.32,
+        minX: x - 0.34, maxX: x + 0.34,
         minY: 0, maxY: height * 0.8,
-        minZ: z - 0.32, maxZ: z + 0.32,
+        minZ: z - 0.34, maxZ: z + 0.34,
         isRamp: false
       });
     }

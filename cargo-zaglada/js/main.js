@@ -50,9 +50,10 @@
       this.bloomEnabled = true;
       this._initPostProcessing();
 
-      // Atmosfera (żar nad lawą / pył kosmiczny / wieczorna mgiełka na blokowisku)
+      // Atmosfera (żar nad lawą / pył kosmiczny / lekki śnieg na blokowisku)
       this.atmosphere = null;
       this.atmoSprite = this._createGlowSprite();
+      this.snowSprite = this._createSnowSprite();
 
       // Podsystemy
       this.tex = new Quake.TextureFactory();
@@ -543,6 +544,23 @@
       return tex;
     }
 
+    _createSnowSprite() {
+      const c = document.createElement('canvas');
+      c.width = 32;
+      c.height = 32;
+      const ctx = c.getContext('2d');
+      const grad = ctx.createRadialGradient(16, 16, 0, 16, 16, 15);
+      grad.addColorStop(0.0, 'rgba(255, 255, 255, 0.96)');
+      grad.addColorStop(0.42, 'rgba(235, 244, 255, 0.78)');
+      grad.addColorStop(0.75, 'rgba(210, 226, 248, 0.25)');
+      grad.addColorStop(1.0, 'rgba(200, 220, 245, 0.0)');
+      ctx.fillStyle = grad;
+      ctx.fillRect(0, 0, 32, 32);
+      const tex = new THREE.CanvasTexture(c);
+      tex.needsUpdate = true;
+      return tex;
+    }
+
     _rebuildAtmosphere(skyType) {
       if (this.atmosphere) {
         this.scene.remove(this.atmosphere.points);
@@ -551,9 +569,8 @@
         this.atmosphere = null;
       }
 
-      const isDrift = skyType === 'space' || skyType === 'blokowisko';
-      const isBlok = skyType === 'blokowisko';
-      const count = isBlok ? 320 : (isDrift ? 460 : 400);
+      const mode = skyType === 'blokowisko' ? 'snow' : (skyType === 'space' ? 'space' : 'lava');
+      const count = mode === 'snow' ? 360 : (mode === 'space' ? 460 : 400);
       const positions = new Float32Array(count * 3);
       const colors = new Float32Array(count * 3);
       const meta = new Float32Array(count * 4);
@@ -561,21 +578,30 @@
       const col = new THREE.Color();
 
       for (let i = 0; i < count; i++) {
-        if (isDrift) {
+        if (mode === 'snow') {
+          // Lekki, nie za gęsty śnieg nad podwórkiem i dachami (Y: 0.1..26.0, nie pada w piwnicach)
           positions[i * 3] = (Math.random() - 0.5) * 150;
-          positions[i * 3 + 1] = isBlok ? (0.5 + Math.random() * 18) : (-8 + Math.random() * 28);
+          positions[i * 3 + 1] = 0.2 + Math.random() * 25.8;
           positions[i * 3 + 2] = (Math.random() - 0.5) * 150;
 
           const pick = Math.random();
-          if (isBlok) {
-            if (pick < 0.5) col.setHex(0xb8c4d4);
-            else if (pick < 0.85) col.setHex(0xffc985);
-            else col.setHex(0x8899ad);
-          } else {
-            if (pick < 0.45) col.setHex(0x66e0ff);
-            else if (pick < 0.78) col.setHex(0xc480ff);
-            else col.setHex(0xffffff);
-          }
+          if (pick < 0.55) col.setHex(0xf4f8ff);
+          else if (pick < 0.85) col.setHex(0xdce8f7);
+          else col.setHex(0xc2d5ec);
+
+          meta[i * 4] = 0.35 + (Math.random() - 0.5) * 0.45;     // lekki wiatr X
+          meta[i * 4 + 1] = -(1.35 + Math.random() * 1.35);      // spokojne opadanie Y
+          meta[i * 4 + 2] = 0.20 + (Math.random() - 0.5) * 0.45; // lekki wiatr Z
+          meta[i * 4 + 3] = Math.random() * Math.PI * 2;
+        } else if (mode === 'space') {
+          positions[i * 3] = (Math.random() - 0.5) * 150;
+          positions[i * 3 + 1] = -8 + Math.random() * 28;
+          positions[i * 3 + 2] = (Math.random() - 0.5) * 150;
+
+          const pick = Math.random();
+          if (pick < 0.45) col.setHex(0x66e0ff);
+          else if (pick < 0.78) col.setHex(0xc480ff);
+          else col.setHex(0xffffff);
 
           meta[i * 4] = (Math.random() - 0.5) * 0.45;
           meta[i * 4 + 1] = (Math.random() - 0.5) * 0.25;
@@ -613,13 +639,14 @@
       geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
       geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
 
+      const isSnow = mode === 'snow';
       const mat = new THREE.PointsMaterial({
-        size: isBlok ? 0.18 : (isDrift ? 0.24 : 0.26),
-        map: this.atmoSprite,
+        size: isSnow ? 0.21 : (mode === 'space' ? 0.24 : 0.26),
+        map: isSnow ? this.snowSprite : this.atmoSprite,
         vertexColors: true,
         transparent: true,
-        opacity: isBlok ? 0.48 : (isDrift ? 0.72 : 0.88),
-        blending: THREE.AdditiveBlending,
+        opacity: isSnow ? 0.78 : (mode === 'space' ? 0.72 : 0.88),
+        blending: isSnow ? THREE.NormalBlending : THREE.AdditiveBlending,
         depthWrite: false
       });
 
@@ -628,7 +655,7 @@
       this.scene.add(points);
 
       this.atmosphere = {
-        isDrift,
+        mode,
         count,
         points,
         positions,
@@ -638,14 +665,28 @@
 
     _updateAtmosphere(dt, time) {
       if (!this.atmosphere) return;
-      const { isDrift, count, points, positions, meta } = this.atmosphere;
+      const { mode, count, points, positions, meta } = this.atmosphere;
 
       for (let i = 0; i < count; i++) {
         const idx = i * 3;
         const mIdx = i * 4;
         const phase = meta[mIdx + 3];
 
-        if (isDrift) {
+        if (mode === 'snow') {
+          positions[idx] += (meta[mIdx] + Math.sin(time * 1.15 + phase) * 0.55) * dt;
+          positions[idx + 1] += meta[mIdx + 1] * dt;
+          positions[idx + 2] += (meta[mIdx + 2] + Math.cos(time * 0.95 + phase) * 0.45) * dt;
+
+          if (positions[idx + 1] < 0.05) {
+            positions[idx] = (Math.random() - 0.5) * 150;
+            positions[idx + 1] = 24.0 + Math.random() * 2.5;
+            positions[idx + 2] = (Math.random() - 0.5) * 150;
+          }
+          if (positions[idx] > 76) positions[idx] = -76;
+          else if (positions[idx] < -76) positions[idx] = 76;
+          if (positions[idx + 2] > 76) positions[idx + 2] = -76;
+          else if (positions[idx + 2] < -76) positions[idx + 2] = 76;
+        } else if (mode === 'space') {
           positions[idx] += (meta[mIdx] + Math.sin(time * 0.6 + phase) * 0.18) * dt;
           positions[idx + 1] += (meta[mIdx + 1] + Math.cos(time * 0.8 + phase) * 0.14) * dt;
           positions[idx + 2] += (meta[mIdx + 2] + Math.cos(time * 0.6 + phase) * 0.18) * dt;
