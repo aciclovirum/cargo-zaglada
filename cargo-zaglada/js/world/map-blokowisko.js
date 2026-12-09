@@ -95,7 +95,6 @@
       uv.needsUpdate = true;
     }
 
-    // Przelicza lokalne współrzędne bloku (u wzdłuż fasady, v w głąb od ±54) na światowe (x, z)
     _toWorldPt(side, u, v) {
       if (side === 'north') return [u, -54.0 - v];
       if (side === 'south') return [-u, 54.0 + v];
@@ -202,13 +201,35 @@
       this.matKioskWall = new THREE.MeshStandardMaterial({ color: 0x3b5875, roughness: 0.55, metalness: 0.35 });
       this.matRustRail = new THREE.MeshStandardMaterial({ color: 0x5c3c2e, roughness: 0.68, metalness: 0.55 });
 
+      // Zasoby współdzielone dla aut, kontenerów i worków na śmieci
+      this.matCarTire = new THREE.MeshStandardMaterial({ color: 0x17181c, roughness: 0.92, metalness: 0.05 });
+      this.matCarHubcap = new THREE.MeshStandardMaterial({ color: 0x9aa2ad, roughness: 0.35, metalness: 0.75 });
+      this.matCarGlass = new THREE.MeshStandardMaterial({ color: 0x15202b, roughness: 0.16, metalness: 0.68 });
+      this.matCarBumper = new THREE.MeshStandardMaterial({ color: 0x22252a, roughness: 0.65, metalness: 0.35 });
+      this.matCarHeadlight = new THREE.MeshStandardMaterial({
+        color: 0xfff0c2, emissive: new THREE.Color(0x554822), emissiveIntensity: 0.35, roughness: 0.25
+      });
+      this.matCarTaillight = new THREE.MeshStandardMaterial({
+        color: 0xc2221a, emissive: new THREE.Color(0x5a0d08), emissiveIntensity: 0.45, roughness: 0.3
+      });
+      this.geoTrashBag = new THREE.DodecahedronGeometry(0.28, 1);
+      this.geoBagKnot = new THREE.ConeGeometry(0.09, 0.14, 6);
+      this.trashBagMats = [
+        new THREE.MeshStandardMaterial({ color: 0x17191f, roughness: 0.28, metalness: 0.14 }),
+        new THREE.MeshStandardMaterial({ color: 0x1c344f, roughness: 0.30, metalness: 0.12 }),
+        new THREE.MeshStandardMaterial({ color: 0x1e3b27, roughness: 0.32, metalness: 0.10 }),
+        new THREE.MeshStandardMaterial({ color: 0x878980, roughness: 0.42, metalness: 0.06 }),
+        new THREE.MeshStandardMaterial({ color: 0xb08a24, roughness: 0.35, metalness: 0.10 })
+      ];
+      this.matCardboard = new THREE.MeshStandardMaterial({ color: 0x856442, roughness: 0.92, metalness: 0.02 });
+
       this.runeTexData = rune;
 
       // 1. PŁYTA PODWÓRKA I PODŁOGA PARTERU (158x158, Y = -1.0 .. 0.0)
       let groundRects = [[-79, 79, -79, 79]];
       const groundCutouts = [
-        [-2.6, 2.6, -27.5, -20.5], // Szyb wentylacyjny piwnic Północ
-        [-2.6, 2.6, 20.5, 27.5]    // Szyb wentylacyjny piwnic Południe
+        [-2.6, 2.6, -27.5, -20.5],
+        [-2.6, 2.6, 20.5, 27.5]
       ];
       for (const side of ['north', 'south', 'west', 'east']) {
         groundCutouts.push(this._toWorldRect(side, -10.0, 4.0, 18.0, 23.0));
@@ -220,7 +241,6 @@
         this._addBox((x0 + x1) / 2, -0.5, (z0 + z1) / 2, x1 - x0, 1.0, z1 - z0, this.matAsphalt, 5.0);
       }
 
-      // Niskie obramowania 2 szybów wentylacyjnych na podwórku
       for (const zSign of [-1, 1]) {
         const zCenter = zSign * 24.0;
         this._addBox(-2.85, 0.2, zCenter, 0.4, 0.4, 7.4, this.matConcrete, 3.0);
@@ -228,7 +248,6 @@
         this._addBox(0, 0.2, zCenter - zSign * 3.6, 6.1, 0.4, 0.4, this.matConcrete, 3.0);
       }
 
-      // Zewnętrzny mur obwodowy osiedla (160x160)
       this._addBox(0, 7.0, -79.5, 160, 26, 1.0, this.matConcrete, 5.0);
       this._addBox(0, 7.0, 79.5, 160, 26, 1.0, this.matConcrete, 5.0);
       this._addBox(-79.5, 7.0, 0, 1.0, 26, 160, this.matConcrete, 5.0);
@@ -248,25 +267,27 @@
       this._buildTrafoStation();
       this._buildGarbageShed();
       this._buildSandboxAndTrzepak();
+      this._buildParkedCars();
+      this._buildDumpsterZones();
       this._buildStreetlamps();
 
       // 4. PIWNICE I KANAŁY CIEPŁOWNICZE (POZIOM Y = -5.5)
       this._buildBasement();
 
       // 5. WYRZUTNIE KIERUNKOWE (8 SZT.) I TELEPORTERY W SCHRONACH (2 SZT.)
-      this._addJumpPad(7.5, 0.08, -36.5, 20.0, 0.0, -13.2, '#ff9914', '#ffcc55');  // -> Balkon A
-      this._addJumpPad(-7.5, 0.08, 36.5, 20.0, 0.0, 13.2, '#ff9914', '#ffcc55');   // -> Balkon B
-      this._addJumpPad(-36.5, 0.08, -7.5, 20.0, -13.2, 0.0, '#ff9914', '#ffcc55'); // -> Balkon C
-      this._addJumpPad(36.5, 0.08, 7.5, 20.0, 13.2, 0.0, '#ff9914', '#ffcc55');    // -> Balkon D
+      this._addJumpPad(7.5, 0.08, -36.5, 20.0, 0.0, -13.2, '#ff9914', '#ffcc55');
+      this._addJumpPad(-7.5, 0.08, 36.5, 20.0, 0.0, 13.2, '#ff9914', '#ffcc55');
+      this._addJumpPad(-36.5, 0.08, -7.5, 20.0, -13.2, 0.0, '#ff9914', '#ffcc55');
+      this._addJumpPad(36.5, 0.08, 7.5, 20.0, 13.2, 0.0, '#ff9914', '#ffcc55');
 
-      this._addJumpPad(-44.0, 0.08, -44.0, 27.5, -9.3, -9.3, '#a84dff', '#e0aaff'); // -> Dach NW
-      this._addJumpPad(44.0, 0.08, 44.0, 27.5, 9.3, 9.3, '#a84dff', '#e0aaff');     // -> Dach SE
+      this._addJumpPad(-44.0, 0.08, -44.0, 27.5, -9.3, -9.3, '#a84dff', '#e0aaff');
+      this._addJumpPad(44.0, 0.08, 44.0, 27.5, 9.3, 9.3, '#a84dff', '#e0aaff');
 
-      this._addJumpPad(0.0, -5.42, -23.0, 20.0, 0.0, -6.4, '#38d4ff', '#99ecff');  // Piwnica N -> Podwórko
-      this._addJumpPad(0.0, -5.42, 23.0, 20.0, 0.0, 6.4, '#38d4ff', '#99ecff');    // Piwnica S -> Podwórko
+      this._addJumpPad(0.0, -5.42, -23.0, 20.0, 0.0, -6.4, '#38d4ff', '#99ecff');
+      this._addJumpPad(0.0, -5.42, 23.0, 20.0, 0.0, 6.4, '#38d4ff', '#99ecff');
 
-      this._addTeleporter(-57.0, -5.4, 0.0, new THREE.Vector3(58.0, 12.6, -58.0)); // Schron W -> Dach NE
-      this._addTeleporter(57.0, -5.4, 0.0, new THREE.Vector3(-58.0, 12.6, 58.0));  // Schron E -> Dach SW
+      this._addTeleporter(-57.0, -5.4, 0.0, new THREE.Vector3(58.0, 12.6, -58.0));
+      this._addTeleporter(57.0, -5.4, 0.0, new THREE.Vector3(-58.0, 12.6, 58.0));
 
       // 6. BECZKI WYBUCHOWE I ZNAJDŹKI
       const barrelCoords = [
@@ -297,14 +318,12 @@
     }
 
     _buildBlock(side, labelText) {
-      // Skrzydła mieszkalne po bokach klatki (u: -36..-10 i +10..+36, Y: 0..12)
       this._addLocalBox(side, -36, -10, 0, 12.0, 0, 24, this.matPrefab, 4.5);
       this._addLocalBox(side, 10, 36, 0, 12.0, 0, 24, this.matPrefab, 4.5);
       this._addLocalBox(side, -35.8, -10.2, 12.01, 12.06, 0.2, 23.8, this.matRoof, 5.0, false);
       this._addLocalBox(side, 10.2, 35.8, 12.01, 12.06, 0.2, 23.8, this.matRoof, 5.0, false);
       this._addLocalBox(side, -10, 10, 0, 12.0, 23, 24, this.matConcrete, 4.0);
 
-      // Ściana frontowa klatki (wejściowe drzwi parteru u: -2.6..+2.6 + drzwi na balkon u: +5.2..+9.2)
       this._addLocalBox(side, -10, -2.6, 0, 5.5, 0, 1, this.matPrefab, 4.5);
       this._addLocalBox(side, -2.6, 2.6, 3.6, 5.5, 0, 1, this.matConcrete, 4.0);
       this._addLocalBox(side, 2.6, 10, 0, 5.5, 0, 1, this.matPrefab, 4.5);
@@ -312,7 +331,6 @@
       this._addLocalBox(side, 5.2, 9.2, 9.0, 12.0, 0, 1, this.matConcrete, 4.0);
       this._addLocalBox(side, 9.2, 10, 5.5, 12.0, 0, 1, this.matPrefab, 4.5);
 
-      // Wspornikowy daszek nad wejściem + tabliczka KLATKA A-D + pionowe pasy luksferów
       this._addLocalBox(side, -4.0, 3.0, 3.6, 4.0, -3.2, 0.0, this.matConcrete, 3.0);
       const signTex = this.tex.getStencilSignTexture(labelText, '#1e2733', '#eef4fa', '#d9862b');
       const signMat = new THREE.MeshBasicMaterial({ map: signTex });
@@ -321,7 +339,7 @@
       this._addLocalBox(side, -6.4, -4.6, 1.0, 11.2, -0.12, 0.08, this.matGlassBlock, 1.8, false);
       this._addLocalBox(side, 3.0, 4.4, 1.0, 11.2, -0.12, 0.08, this.matGlassBlock, 1.8, false);
 
-      // DOSTĘPNY BALKON (1 na każdy blok, Y = 5.5, u: 3.5..11.5, v: -3.8..0.0)
+      // DOSTĘPNY BALKON (1 na każdy blok, Y = 5.5)
       this._addLocalBox(side, 3.5, 11.5, 5.1, 5.5, -3.8, 0.0, this.matConcrete, 3.5);
       this._addLocalBox(side, 3.5, 11.5, 5.5, 6.55, -3.8, -3.5, this.matConcrete, 3.5);
       this._addLocalBox(side, 3.5, 3.8, 5.5, 6.45, -3.5, 0.0, this.matConcrete, 3.5);
@@ -329,7 +347,6 @@
       this._addLocalBox(side, 3.45, 11.55, 6.55, 6.66, -3.82, -3.48, this.matRustRail, 2.0, false);
       this._addLocalBox(side, 6.6, 7.8, 8.75, 8.95, -0.25, 0.05, this.matFluorescent, 2.0, false);
 
-      // Dekoracyjne zamknięte balkony i okna na skrzydłach
       for (const bu of [-28, -17, 19, 30]) {
         for (const by of [4.8, 8.5]) {
           this._addLocalBox(side, bu - 2.6, bu + 2.6, by, by + 0.35, -1.5, 0.0, this.matConcrete, 3.0, false);
@@ -340,14 +357,12 @@
         this._addLocalBox(side, bu - 1.8, bu + 1.8, 1.3, 3.2, -0.08, 0.05, this.matDarkWindow, 2.0, false);
       }
 
-      // Wnętrze klatki: spocznik 1. piętra + 3 rampy (balkon, dach, piwnica)
       this._addLocalBox(side, 4.0, 10.0, 5.0, 5.5, 1.0, 17.5, this.matConcrete, 4.0);
       this._addLocalRampU(side, -8.0, 4.0, 0.0, 5.5, 11.0, 17.0, this.matConcrete, false);
       this._addLocalRampU(side, 4.0, -10.0, 5.5, 12.0, 4.0, 10.0, this.matConcrete, true);
       this._addLocalBox(side, -10.0, 4.0, 0.0, 2.2, 17.0, 18.0, this.matConcrete, 4.0);
       this._addLocalRampU(side, -10.0, 4.0, -5.5, 0.0, 18.0, 23.0, this.matConcrete, false);
 
-      // Strop dachu nad klatką z otworem wyjściowym nad Rampą 2
       this._addLocalBox(side, -10.0, 10.0, 11.5, 12.0, 0.0, 4.0, this.matRoof, 4.5);
       this._addLocalBox(side, -10.0, 10.0, 11.5, 12.0, 10.0, 24.0, this.matRoof, 4.5);
       this._addLocalBox(side, 4.0, 10.0, 11.5, 12.0, 4.0, 10.0, this.matRoof, 4.5);
@@ -355,11 +370,9 @@
       this._addLocalBox(side, -10.0, 4.3, 12.0, 13.0, 10.0, 10.3, this.matConcrete, 3.0);
       this._addLocalBox(side, 4.0, 4.3, 12.0, 13.0, 4.0, 10.0, this.matConcrete, 3.0);
 
-      // Attyka na skraju dachu
       this._addLocalBox(side, -36.0, -14.0, 12.0, 12.95, 0.0, 0.5, this.matConcrete, 4.0);
       this._addLocalBox(side, 14.0, 36.0, 12.0, 12.95, 0.0, 0.5, this.matConcrete, 4.0);
 
-      // Oświetlenie klatki
       const [lx, lz] = this._toWorldPt(side, 2.0, 8.0);
       const stairLight = new THREE.PointLight(0xbbe6ff, 1.15, 24);
       stairLight.position.set(lx, 7.8, lz);
@@ -408,7 +421,6 @@
     _buildGarages() {
       this._addBox(-32.0, 1.4, 28.0, 6.5, 2.8, 5.8, this.matCorrugated, 3.2);
       this._addBox(-32.0, 1.4, 40.0, 6.5, 2.8, 5.8, this.matCorrugated, 3.2);
-      // Środkowy boks otwarty w stronę placu (+X)
       this._addBox(-35.0, 1.4, 34.0, 0.5, 2.8, 6.0, this.matCorrugated, 3.2);
       this._addBox(-32.0, 2.68, 34.0, 6.5, 0.24, 6.0, this.matCorrugated, 3.2);
       this._addBox(-28.75, 1.35, 31.3, 1.6, 2.7, 0.16, this.matCorrugated, 2.5);
@@ -431,8 +443,12 @@
       this._addBox(28.0, 2.55, 26.0, 8.2, 0.22, 6.6, this.matCorrugated, 3.5);
       this._addBox(24.1, 1.25, 26.0, 0.4, 2.5, 6.2, this.matConcrete, 3.0);
       this._addBox(31.9, 1.25, 26.0, 0.4, 2.5, 6.2, this.matConcrete, 3.0);
-      this._addBox(25.6, 0.65, 25.0, 1.6, 1.3, 1.2, this.matMetal, 2.0);
-      this._addBox(30.4, 0.65, 27.2, 1.6, 1.3, 1.2, this.matMetal, 2.0);
+      // Kontenery z otwartymi klapami i workami również wewnątrz wiaty śmietnikowej
+      this._addDumpster(25.7, 25.0, Math.PI / 2 + 0.08, 0x3b6e47, 1.25);
+      this._addDumpster(30.3, 27.1, -Math.PI / 2 - 0.12, 0x4b545e, 1.65);
+      this._addTrashBag(25.9, 26.2, 0.95, 0, 0.5);
+      this._addTrashBag(26.5, 24.4, 0.85, 2, 1.2);
+      this._addTrashBag(29.7, 27.5, 0.90, 1, 2.1);
     }
 
     _buildSandboxAndTrzepak() {
@@ -455,6 +471,258 @@
       const midBar = new THREE.Mesh(barGeo, this.matRustRail);
       midBar.position.set(-24.0, 1.45, -4.0);
       this.group.add(topBar, midBar);
+    }
+
+    // =========================================================
+    // NIECHLUJNIE ZAPARKOWANE SAMOCHODY PRL / LAT 90. (7 SZT.)
+    // =========================================================
+    _buildParkedCars() {
+      const carSpecs = [
+        [-14.5, -43.0,  0.26, 0xc49a35, 'sedan',   0.04], // Żółty Fiat 125p krzywo pod Blokiem A
+        [ 33.0, -10.5, -1.28, 0xa13329, 'maluch',  0.00], // Czerwony Maluch w poprzek przy piaskownicy
+        [-19.5,  31.0,  0.42, 0x4b7496, 'polonez', 0.00], // Niebieski Polonez niechlujnie przed garażami
+        [ 12.5,  43.5, -0.34, 0xc7be9e, 'maluch', -0.04], // Kremowy Maluch krzywo pod Blokiem B
+        [-43.5, -30.5,  1.32, 0x5c7350, 'sedan',   0.00], // Oliwkowa Łada po skosie między Blokiem C a Trafo
+        [ 42.5, -20.5,  1.88, 0x7a343b, 'polonez', 0.03], // Bordowy Polonez przy kiosku RUCH
+        [ -9.5,  18.5, -0.58, 0xb8862e, 'maluch',  0.00]  // Musztardowy Maluch porzucony krzywo na placu
+      ];
+      for (const [cx, cz, rotY, colorHex, style, tiltZ] of carSpecs) {
+        this._addParkedCar(cx, cz, rotY, colorHex, style, tiltZ);
+      }
+    }
+
+    _addParkedCar(x, z, rotY, colorHex, style = 'sedan', tiltZ = 0) {
+      const car = new THREE.Group();
+      car.position.set(x, 0, z);
+      car.rotation.y = rotY;
+      car.rotation.z = tiltZ;
+
+      const bodyMat = new THREE.MeshStandardMaterial({ color: colorHex, roughness: 0.42, metalness: 0.35 });
+
+      let W = 1.66, L = 4.20, bodyH = 0.64, cabL = 1.95, cabH = 0.56, cabZ = -0.15;
+      if (style === 'maluch') {
+        W = 1.44; L = 3.05; bodyH = 0.56; cabL = 1.55; cabH = 0.54; cabZ = -0.18;
+      } else if (style === 'polonez') {
+        W = 1.70; L = 4.30; bodyH = 0.62; cabL = 2.15; cabH = 0.54; cabZ = -0.25;
+      }
+
+      const baseY = 0.32;
+
+      const chassis = new THREE.Mesh(new THREE.BoxGeometry(W, bodyH, L), bodyMat);
+      chassis.position.set(0, baseY + bodyH / 2, 0);
+      chassis.castShadow = true; chassis.receiveShadow = true;
+      car.add(chassis);
+
+      const cabin = new THREE.Mesh(new THREE.BoxGeometry(W - 0.16, cabH, cabL), bodyMat);
+      cabin.position.set(0, baseY + bodyH + cabH / 2 - 0.02, cabZ);
+      cabin.castShadow = true; cabin.receiveShadow = true;
+      car.add(cabin);
+
+      const sideGlass = new THREE.Mesh(new THREE.BoxGeometry(W - 0.12, cabH * 0.68, cabL - 0.24), this.matCarGlass);
+      sideGlass.position.set(0, baseY + bodyH + cabH * 0.52, cabZ);
+      const frontRearGlass = new THREE.Mesh(new THREE.BoxGeometry(W - 0.30, cabH * 0.68, cabL + 0.03), this.matCarGlass);
+      frontRearGlass.position.set(0, baseY + bodyH + cabH * 0.52, cabZ);
+      car.add(sideGlass, frontRearGlass);
+
+      if (style === 'polonez') {
+        const hatch = new THREE.Mesh(new THREE.BoxGeometry(W - 0.22, 0.14, 1.05), this.matCarGlass);
+        hatch.position.set(0, baseY + bodyH + 0.24, cabZ - cabL / 2 - 0.35);
+        hatch.rotation.x = -0.48;
+        car.add(hatch);
+
+        const rackBarGeo = new THREE.BoxGeometry(W - 0.24, 0.04, 0.06);
+        for (const rz of [-0.55, 0.35]) {
+          const rb = new THREE.Mesh(rackBarGeo, this.matCarBumper);
+          rb.position.set(0, baseY + bodyH + cabH + 0.05, cabZ + rz);
+          car.add(rb);
+        }
+      }
+
+      const bumperGeo = new THREE.BoxGeometry(W + 0.08, 0.15, 0.16);
+      const bumperF = new THREE.Mesh(bumperGeo, this.matCarBumper);
+      bumperF.position.set(0, baseY + 0.10, L / 2 + 0.04);
+      const bumperR = new THREE.Mesh(bumperGeo, this.matCarBumper);
+      bumperR.position.set(0, baseY + 0.10, -L / 2 - 0.04);
+      car.add(bumperF, bumperR);
+
+      const lightGeo = new THREE.BoxGeometry(0.28, 0.16, 0.05);
+      for (const sx of [-1, 1]) {
+        const hl = new THREE.Mesh(lightGeo, this.matCarHeadlight);
+        hl.position.set(sx * (W * 0.34), baseY + bodyH * 0.58, L / 2 + 0.01);
+        const tl = new THREE.Mesh(lightGeo, this.matCarTaillight);
+        tl.position.set(sx * (W * 0.34), baseY + bodyH * 0.56, -L / 2 - 0.01);
+        car.add(hl, tl);
+      }
+
+      const wheelGeo = new THREE.CylinderGeometry(0.32, 0.32, 0.22, 12);
+      wheelGeo.rotateZ(Math.PI / 2);
+      const hubGeo = new THREE.CylinderGeometry(0.17, 0.17, 0.24, 10);
+      hubGeo.rotateZ(Math.PI / 2);
+      const wheelX = W / 2 - 0.03;
+      const wheelZ = L * 0.31;
+      for (const sx of [-1, 1]) {
+        for (const sz of [-1, 1]) {
+          const tire = new THREE.Mesh(wheelGeo, this.matCarTire);
+          tire.position.set(sx * wheelX, 0.32, sz * wheelZ);
+          const hub = new THREE.Mesh(hubGeo, this.matCarHubcap);
+          hub.position.set(sx * wheelX, 0.32, sz * wheelZ);
+          car.add(tire, hub);
+        }
+      }
+
+      this.group.add(car);
+
+      const cosA = Math.abs(Math.cos(rotY));
+      const sinA = Math.abs(Math.sin(rotY));
+      const halfX = (cosA * W + sinA * L) * 0.44;
+      const halfZ = (sinA * W + cosA * L) * 0.44;
+      this.colliders.push({
+        minX: x - halfX, maxX: x + halfX,
+        minY: 0, maxY: baseY + bodyH + cabH * 0.85,
+        minZ: z - halfZ, maxZ: z + halfZ,
+        isRamp: false
+      });
+    }
+
+    // =========================================================
+    // 2 MIEJSCA Z KONTENERAMI NA ŚMIECI, OTWARTYMI KLAPAMI I WORKAMI POD SPODEM
+    // =========================================================
+    _buildDumpsterZones() {
+      // MIEJSCE 1: Północny-Wschód przy Bloku A/D (X=35, Z=-39)
+      this._addVisualBox(35.0, 0.04, -39.0, 8.6, 0.08, 4.4, this.matConcrete, 3.0);
+      this._addDumpster(32.2, -39.6,  0.08, 0x356940, 1.35);
+      this._addDumpster(35.0, -39.7, -0.06, 0x2c5c8a, 2.05);
+      this._addDumpster(37.7, -39.4, -0.18, 0x5d646b, 1.15);
+
+      const bagsZone1 = [
+        [31.8, -39.0, 0.88, 0], [32.6, -38.9, 0.82, 2], [34.5, -39.0, 0.92, 1],
+        [35.4, -39.1, 0.80, 0], [37.2, -38.8, 0.86, 4], [38.1, -38.7, 0.78, 3],
+        [33.5, -38.4, 1.05, 0], [33.8, -37.9, 0.85, 3], [36.3, -38.2, 1.00, 1],
+        [36.7, -37.7, 0.78, 4], [31.0, -38.5, 0.95, 2], [38.7, -38.3, 0.92, 0]
+      ];
+      bagsZone1.forEach(([bx, bz, sc, mi], idx) => this._addTrashBag(bx, bz, sc, mi, idx * 1.1));
+
+      // MIEJSCE 2: Zachód między Blokiem C a garażami (X=-44.5, Z=17)
+      this._addVisualBox(-44.5, 0.04, 17.0, 4.4, 0.08, 8.6, this.matConcrete, 3.0);
+      this._addDumpster(-45.1, 14.2, Math.PI / 2 - 0.10, 0x4c545c, 1.85);
+      this._addDumpster(-45.2, 17.0, Math.PI / 2 + 0.07, 0x356940, 1.25);
+      this._addDumpster(-44.9, 19.7, Math.PI / 2 + 0.22, 0xb88f24, 2.10);
+
+      const bagsZone2 = [
+        [-44.5, 13.9, 0.86, 0], [-44.4, 14.7, 0.80, 3], [-44.5, 16.6, 0.90, 2],
+        [-44.6, 17.4, 0.84, 0], [-44.3, 19.3, 0.88, 4], [-44.2, 20.1, 0.78, 1],
+        [-43.8, 15.5, 1.04, 0], [-43.3, 15.9, 0.86, 4], [-43.6, 18.4, 0.98, 2],
+        [-43.2, 18.8, 0.82, 0], [-43.9, 13.1, 0.92, 1], [-43.7, 20.7, 0.96, 3]
+      ];
+      bagsZone2.forEach(([bx, bz, sc, mi], idx) => this._addTrashBag(bx, bz, sc, mi, idx * 0.9));
+    }
+
+    _addDumpster(x, z, rotY, colorHex, lidOpenAngle = 1.4) {
+      const bin = new THREE.Group();
+      bin.position.set(x, 0, z);
+      bin.rotation.y = rotY;
+
+      const W = 1.85, D = 1.15, H = 1.06, baseY = 0.16, t = 0.08;
+      const binMat = new THREE.MeshStandardMaterial({ color: colorHex, roughness: 0.62, metalness: 0.42 });
+      const lidMat = new THREE.MeshStandardMaterial({ color: 0x22262c, roughness: 0.55, metalness: 0.35 });
+
+      const wheelGeo = new THREE.CylinderGeometry(0.08, 0.08, 0.06, 8);
+      wheelGeo.rotateZ(Math.PI / 2);
+      for (const sx of [-1, 1]) {
+        for (const sz of [-1, 1]) {
+          const w = new THREE.Mesh(wheelGeo, this.matCarTire);
+          w.position.set(sx * (W / 2 - 0.18), 0.08, sz * (D / 2 - 0.16));
+          bin.add(w);
+        }
+      }
+
+      const bottom = new THREE.Mesh(new THREE.BoxGeometry(W, t, D), binMat);
+      bottom.position.set(0, baseY + t / 2, 0);
+      const wallF = new THREE.Mesh(new THREE.BoxGeometry(W, H, t), binMat);
+      wallF.position.set(0, baseY + H / 2, D / 2 - t / 2);
+      const wallB = new THREE.Mesh(new THREE.BoxGeometry(W, H, t), binMat);
+      wallB.position.set(0, baseY + H / 2, -D / 2 + t / 2);
+      const wallL = new THREE.Mesh(new THREE.BoxGeometry(t, H, D - t * 2), binMat);
+      wallL.position.set(-W / 2 + t / 2, baseY + H / 2, 0);
+      const wallR = new THREE.Mesh(new THREE.BoxGeometry(t, H, D - t * 2), binMat);
+      wallR.position.set(W / 2 - t / 2, baseY + H / 2, 0);
+      for (const part of [bottom, wallF, wallB, wallL, wallR]) {
+        part.castShadow = true; part.receiveShadow = true;
+        bin.add(part);
+      }
+
+      const rimF = new THREE.Mesh(new THREE.BoxGeometry(W + 0.08, 0.07, 0.08), lidMat);
+      rimF.position.set(0, baseY + H, D / 2);
+      const rimB = new THREE.Mesh(new THREE.BoxGeometry(W + 0.08, 0.07, 0.08), lidMat);
+      rimB.position.set(0, baseY + H, -D / 2);
+      const handleGeo = new THREE.CylinderGeometry(0.04, 0.04, 0.18, 6);
+      handleGeo.rotateZ(Math.PI / 2);
+      const hL = new THREE.Mesh(handleGeo, this.matMetal); hL.position.set(-W / 2 - 0.08, baseY + H * 0.72, 0);
+      const hR = new THREE.Mesh(handleGeo, this.matMetal); hR.position.set(W / 2 + 0.08, baseY + H * 0.72, 0);
+      bin.add(rimF, rimB, hL, hR);
+
+      // Sterta śmieci i kartonów wewnątrz otwartego kontenera
+      const insideOffsets = [
+        [-0.45, 0.94, 0.08, 0], [0.05, 1.02, -0.05, 1],
+        [0.48, 0.92, 0.10, 2], [-0.15, 0.88, 0.22, 3], [0.30, 0.98, -0.18, 4]
+      ];
+      for (const [ix, iy, iz, mi] of insideOffsets) {
+        const clump = new THREE.Mesh(this.geoTrashBag, this.trashBagMats[mi % this.trashBagMats.length]);
+        clump.position.set(ix, iy, iz);
+        clump.scale.set(1.1, 0.82, 1.05);
+        clump.rotation.set(ix * 2, iz * 3, iy);
+        bin.add(clump);
+      }
+      const boxScrap = new THREE.Mesh(new THREE.BoxGeometry(0.45, 0.32, 0.36), this.matCardboard);
+      boxScrap.position.set(-0.35, 1.06, -0.16);
+      boxScrap.rotation.set(0.35, 0.5, -0.25);
+      bin.add(boxScrap);
+
+      // Otwarta klapa na zawiasach
+      const lidPivot = new THREE.Group();
+      lidPivot.position.set(0, baseY + H + 0.02, -D / 2);
+      lidPivot.rotation.x = -lidOpenAngle;
+
+      const lidSlab = new THREE.Mesh(new THREE.BoxGeometry(W + 0.08, 0.07, D + 0.06), lidMat);
+      lidSlab.position.set(0, 0.035, D / 2);
+      lidSlab.castShadow = true;
+      const lidLip = new THREE.Mesh(new THREE.BoxGeometry(W * 0.36, 0.06, 0.08), this.matMetal);
+      lidLip.position.set(0, 0.04, D + 0.05);
+      lidPivot.add(lidSlab, lidLip);
+      bin.add(lidPivot);
+
+      this.group.add(bin);
+
+      const cosA = Math.abs(Math.cos(rotY));
+      const sinA = Math.abs(Math.sin(rotY));
+      const halfX = (cosA * W + sinA * D) * 0.48;
+      const halfZ = (sinA * W + cosA * D) * 0.48;
+      this.colliders.push({
+        minX: x - halfX, maxX: x + halfX,
+        minY: 0, maxY: baseY + H + 0.06,
+        minZ: z - halfZ, maxZ: z + halfZ,
+        isRamp: false
+      });
+    }
+
+    _addTrashBag(x, z, scale = 1.0, matIdx = 0, rotY = 0) {
+      const mat = this.trashBagMats[matIdx % this.trashBagMats.length];
+      const bagGroup = new THREE.Group();
+      bagGroup.position.set(x, 0, z);
+      bagGroup.rotation.y = rotY;
+
+      const body = new THREE.Mesh(this.geoTrashBag, mat);
+      body.scale.set(1.12 * scale, 0.78 * scale, 0.96 * scale);
+      body.position.y = 0.20 * scale;
+      body.castShadow = true; body.receiveShadow = true;
+
+      const knot = new THREE.Mesh(this.geoBagKnot, mat);
+      knot.position.set(0.02 * scale, 0.44 * scale, 0);
+      knot.rotation.z = 0.22;
+      knot.scale.setScalar(scale);
+
+      bagGroup.add(body, knot);
+      this.group.add(bagGroup);
     }
 
     _buildStreetlamps() {
@@ -517,7 +785,6 @@
         this._addBox((x0 + x1) / 2, -3.25, (z0 + z1) / 2, x1 - x0, 4.5, z1 - z0, this.matConcrete, 4.0);
       }
 
-      // Bojlery w centralnym węźle ciepłowniczym
       const boilerGeo = new THREE.CylinderGeometry(2.0, 2.0, 7.2, 16);
       boilerGeo.rotateX(Math.PI / 2);
       const ringGeo = new THREE.CylinderGeometry(2.08, 2.08, 0.35, 16);
@@ -533,11 +800,9 @@
         });
       }
 
-      // Rury ciepłownicze pod sufitem
       this._addCeilingPipePair(0, -1.55, 0, 90, 'z');
       this._addCeilingPipePair(0, -1.55, 0, 110, 'x');
 
-      // Komórki lokatorskie z drewnianych listew
       const lockers = [
         [-41.4, -24, 0.35, 5.5], [-41.4, 24, 0.35, 5.5],
         [41.4, -24, 0.35, 5.5],  [41.4, 24, 0.35, 5.5],
@@ -548,7 +813,6 @@
         this._addBox(lx, -3.85, lz, lw, 3.3, ld, this.matWoodSlat, 2.5);
       }
 
-      // Kraty rewizyjne oraz tabliczki SCHRON i WĘZEŁ C.O.
       for (const [gx, gz] of [[0, -10], [0, 10], [-24, 0], [24, 0], [-44, 0], [44, 0]]) {
         this._addVisualBox(gx, -5.47, gz, 2.2, 0.05, 2.2, this.matMetal, 1.5);
       }
@@ -564,7 +828,6 @@
       this._addVisualBox(0, -2.0, -14.9, 2.8, 0.72, 0.12, coMat, 0);
       this._addVisualBox(0, -2.0, 14.9, 2.8, 0.72, 0.12, coMat, 0);
 
-      // Podłużne świetlówki pod sufitem + 4 światła PointLight
       const tubes = [
         [0, -1.18, 0, 3.2, 0.25], [0, -1.18, -32, 0.25, 3.0], [0, -1.18, 32, 0.25, 3.0],
         [-32, -1.18, 0, 3.0, 0.25], [32, -1.18, 0, 3.0, 0.25], [-44, -1.18, -44, 2.4, 0.25],
@@ -817,28 +1080,24 @@
       ctx.fillStyle = '#181c22';
       ctx.fillRect(0, 0, w, w);
 
-      // 4 bloki na obwodzie
       ctx.fillStyle = '#4c545e';
       ctx.fillRect((half - 36) * scale, (half - 78) * scale, 72 * scale, 24 * scale);
       ctx.fillRect((half - 36) * scale, (half + 54) * scale, 72 * scale, 24 * scale);
       ctx.fillRect((half - 78) * scale, (half - 36) * scale, 24 * scale, 72 * scale);
       ctx.fillRect((half + 54) * scale, (half - 36) * scale, 24 * scale, 72 * scale);
 
-      // Łączniki dachowe w narożnikach
       ctx.fillStyle = '#39404a';
       ctx.fillRect((half - 64) * scale, (half - 64) * scale, 12 * scale, 12 * scale);
       ctx.fillRect((half + 52) * scale, (half - 64) * scale, 12 * scale, 12 * scale);
       ctx.fillRect((half - 64) * scale, (half + 52) * scale, 12 * scale, 12 * scale);
       ctx.fillRect((half + 52) * scale, (half + 52) * scale, 12 * scale, 12 * scale);
 
-      // 4 dostępne balkony
       ctx.fillStyle = '#ffaa38';
       ctx.fillRect((half + 3.5) * scale, (half - 54) * scale, 8 * scale, 3.8 * scale);
       ctx.fillRect((half - 11.5) * scale, (half + 50.2) * scale, 8 * scale, 3.8 * scale);
       ctx.fillRect((half - 54) * scale, (half - 11.5) * scale, 3.8 * scale, 8 * scale);
       ctx.fillRect((half + 50.2) * scale, (half + 3.5) * scale, 3.8 * scale, 8 * scale);
 
-      // Piwnice C.O.
       ctx.strokeStyle = 'rgba(85, 175, 235, 0.55)';
       ctx.lineWidth = Math.max(1.5, 4 * scale);
       ctx.strokeRect((half - 44) * scale, (half - 44) * scale, 88 * scale, 88 * scale);
@@ -847,7 +1106,6 @@
       ctx.moveTo(half * scale, (half - 44) * scale); ctx.lineTo(half * scale, (half + 44) * scale);
       ctx.stroke();
 
-      // Kiosk, Blaszaki, Trafo, Wiata, Fontanna
       ctx.fillStyle = '#2d6c9e';
       ctx.fillRect((half + 18.2) * scale, (half - 22.3) * scale, 7.5 * scale, 4.6 * scale);
       ctx.fillStyle = '#6c727a';
@@ -856,6 +1114,11 @@
       ctx.fillRect((half + 23.9) * scale, (half + 22.7) * scale, 8.2 * scale, 6.6 * scale);
       ctx.fillStyle = '#7b828c';
       ctx.fillRect((half - 7) * scale, (half - 7) * scale, 14 * scale, 14 * scale);
+
+      // 2 wyspy kontenerów na śmieci
+      ctx.fillStyle = '#3c804c';
+      ctx.fillRect((half + 30.7) * scale, (half - 41.2) * scale, 8.6 * scale, 4.4 * scale);
+      ctx.fillRect((half - 46.7) * scale, (half + 12.7) * scale, 4.4 * scale, 8.6 * scale);
     }
 
     update(dt, time) {
