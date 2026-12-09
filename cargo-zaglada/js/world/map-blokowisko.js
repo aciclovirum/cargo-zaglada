@@ -20,6 +20,7 @@
       this.neonLights = [];
       this.swingPivots = [];
       this.puddleMats = [];
+      this.roofBeacons = [];
 
       // Punkty odradzania: podwórko, narożne dachy bloków oraz korytarze piwniczne
       this.spawnPoints = [
@@ -256,6 +257,172 @@
       return tex;
     }
 
+    // Tekstura słupa ogłoszeniowego oklejonego plakatami z lat 80./90.
+    _createPosterPillarTexture() {
+      const c = document.createElement('canvas');
+      c.width = 256; c.height = 256;
+      const ctx = c.getContext('2d');
+      ctx.fillStyle = '#585c62';
+      ctx.fillRect(0, 0, 256, 256);
+
+      const palette = ['#d94a38', '#e8c443', '#3b7bb8', '#e6dfd0', '#488c5a', '#c96d2b', '#b8427c'];
+      for (let i = 0; i < 36; i++) {
+        const px = this._hash(i, 1, 51) * 230 - 10;
+        const py = this._hash(i, 2, 51) * 230 - 5;
+        const pw = 28 + this._hash(i, 3, 51) * 44;
+        const ph = 34 + this._hash(i, 4, 51) * 52;
+        const col = palette[i % palette.length];
+        ctx.save();
+        ctx.translate(px + pw / 2, py + ph / 2);
+        ctx.rotate((this._hash(i, 5, 51) - 0.5) * 0.22);
+        ctx.fillStyle = col;
+        ctx.fillRect(-pw / 2, -ph / 2, pw, ph);
+        ctx.fillStyle = 'rgba(20, 22, 26, 0.72)';
+        ctx.fillRect(-pw / 2 + 4, -ph / 2 + 5, pw - 8, 5);
+        ctx.fillRect(-pw / 2 + 4, -ph / 2 + 14, (pw - 10) * 0.75, 3);
+        ctx.fillRect(-pw / 2 + 4, -ph / 2 + 20, (pw - 10) * 0.85, 3);
+        ctx.restore();
+      }
+      // Brud i zacieki u dołu słupa
+      const g = ctx.createLinearGradient(0, 190, 0, 256);
+      g.addColorStop(0, 'rgba(30, 26, 22, 0)');
+      g.addColorStop(1, 'rgba(30, 26, 22, 0.72)');
+      ctx.fillStyle = g;
+      ctx.fillRect(0, 190, 256, 66);
+
+      const tex = new THREE.CanvasTexture(c);
+      tex.wrapS = THREE.RepeatWrapping;
+      tex.wrapT = THREE.ClampToEdgeWrapping;
+      tex.needsUpdate = true;
+      return tex;
+    }
+
+    // Tekstura popękanego asfaltu boiska z wyblakłymi liniami do koszykówki
+    _createBasketballCourtTexture() {
+      const w = 512, h = 512;
+      const c = document.createElement('canvas');
+      c.width = w; c.height = h;
+      const ctx = c.getContext('2d');
+
+      ctx.fillStyle = '#363b42';
+      ctx.fillRect(0, 0, w, h);
+
+      // Spękania i plamy wyblakłej farby
+      for (let i = 0; i < 1600; i++) {
+        const px = this._hash(i, 1, 63) * w;
+        const py = this._hash(i, 2, 63) * h;
+        const sz = 1 + this._hash(i, 3, 63) * 3.5;
+        ctx.fillStyle = this._hash(i, 4, 63) > 0.5 ? 'rgba(20,23,28,0.28)' : 'rgba(115,122,132,0.14)';
+        ctx.fillRect(px, py, sz, sz);
+      }
+
+      // Wyblakłe białe linie boiska (kosz po prawej stronie / +X)
+      ctx.strokeStyle = 'rgba(220, 224, 215, 0.52)';
+      ctx.lineWidth = 5;
+      ctx.strokeRect(28, 36, w - 56, h - 72);
+
+      // Linia połowy i koło środkowe (po lewej)
+      ctx.beginPath();
+      ctx.moveTo(28, 36); ctx.lineTo(28, h - 36);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.arc(28, h / 2, 62, -Math.PI / 2, Math.PI / 2);
+      ctx.stroke();
+
+      // Trumna (pole 3 sekund) pod koszem po prawej stronie
+      ctx.strokeRect(w - 196, h / 2 - 72, 168, 144);
+      ctx.beginPath();
+      ctx.arc(w - 196, h / 2, 54, 0, Math.PI * 2);
+      ctx.stroke();
+
+      // Łuk za 3 punkty
+      ctx.beginPath();
+      ctx.arc(w - 64, h / 2, 178, Math.PI * 0.55, Math.PI * 1.45);
+      ctx.stroke();
+
+      // Pęknięcia i przetarcia przecinające linie
+      ctx.strokeStyle = 'rgba(24, 26, 28, 0.65)';
+      ctx.lineWidth = 3;
+      for (let i = 0; i < 12; i++) {
+        let sx = this._hash(i, 6, 63) * w;
+        let sy = this._hash(i, 7, 63) * h;
+        ctx.beginPath();
+        ctx.moveTo(sx, sy);
+        for (let s = 0; s < 5; s++) {
+          sx += (this._hash(i * 10 + s, 8, 63) - 0.5) * 48;
+          sy += (this._hash(i * 10 + s, 9, 63) - 0.5) * 48;
+          ctx.lineTo(sx, sy);
+        }
+        ctx.stroke();
+      }
+
+      const tex = new THREE.CanvasTexture(c);
+      tex.needsUpdate = true;
+      return tex;
+    }
+
+    // Tekstura siatki piłkochwytu (przezroczysta siatka ogrodzeniowa)
+    _createFenceMeshTexture() {
+      const size = 128;
+      const c = document.createElement('canvas');
+      c.width = size; c.height = size;
+      const ctx = c.getContext('2d');
+      ctx.clearRect(0, 0, size, size);
+
+      ctx.strokeStyle = 'rgba(130, 138, 145, 0.78)';
+      ctx.lineWidth = 2.2;
+      const step = 16;
+      for (let i = -size; i < size * 2; i += step) {
+        ctx.beginPath(); ctx.moveTo(i, 0); ctx.lineTo(i + size, size); ctx.stroke();
+        ctx.beginPath(); ctx.moveTo(i + size, 0); ctx.lineTo(i, size); ctx.stroke();
+      }
+      // Delikatne rdzawe plamy na drutach
+      ctx.strokeStyle = 'rgba(140, 75, 38, 0.45)';
+      ctx.lineWidth = 2;
+      for (let i = 0; i < 8; i++) {
+        const rx = this._hash(i, 1, 88) * size;
+        const ry = this._hash(i, 2, 88) * size;
+        ctx.beginPath(); ctx.moveTo(rx, ry); ctx.lineTo(rx + 22, ry + 22); ctx.stroke();
+      }
+
+      const tex = new THREE.CanvasTexture(c);
+      tex.wrapS = THREE.RepeatWrapping;
+      tex.wrapT = THREE.RepeatWrapping;
+      tex.repeat.set(14, 3);
+      tex.needsUpdate = true;
+      return tex;
+    }
+
+    // Tekstura białej kory brzozowej z ciemnymi prążkami
+    _createBirchBarkTexture() {
+      const c = document.createElement('canvas');
+      c.width = 64; c.height = 256;
+      const ctx = c.getContext('2d');
+      ctx.fillStyle = '#d4d0c5';
+      ctx.fillRect(0, 0, 64, 256);
+
+      // Ciemna kora u nasady pnia
+      const baseG = ctx.createLinearGradient(0, 195, 0, 256);
+      baseG.addColorStop(0, 'rgba(42, 38, 34, 0)');
+      baseG.addColorStop(1, 'rgba(42, 38, 34, 0.92)');
+      ctx.fillStyle = baseG;
+      ctx.fillRect(0, 195, 64, 61);
+
+      for (let i = 0; i < 65; i++) {
+        const px = this._hash(i, 1, 93) * 54;
+        const py = this._hash(i, 2, 93) * 246;
+        const pw = 8 + this._hash(i, 3, 93) * 22;
+        const ph = 1.5 + this._hash(i, 4, 93) * 3.5;
+        ctx.fillStyle = i % 4 === 0 ? '#2b2824' : '#524e47';
+        ctx.fillRect(px, py, pw, ph);
+      }
+      const tex = new THREE.CanvasTexture(c);
+      tex.wrapS = THREE.RepeatWrapping;
+      tex.wrapT = THREE.RepeatWrapping;
+      tex.needsUpdate = true;
+      return tex;
+    }
+
     // Tekstura radialnej łuny sodowej (halo wokół żarówki + ciepła plama na ziemi)
     _createSodiumGlowTexture() {
       const c = document.createElement('canvas');
@@ -366,6 +533,23 @@
         new THREE.MeshStandardMaterial({ color: 0xb08a24, roughness: 0.35, metalness: 0.10 })
       ];
       this.matCardboard = new THREE.MeshStandardMaterial({ color: 0x856442, roughness: 0.92, metalness: 0.02 });
+      this.matBrick = new THREE.MeshStandardMaterial({ color: 0x993f2b, roughness: 0.88, metalness: 0.04 });
+      this.matPallet = new THREE.MeshStandardMaterial({ color: 0x7d5d3b, roughness: 0.90, metalness: 0.02 });
+      this.matRustSteel = new THREE.MeshStandardMaterial({ color: 0x6b3a24, roughness: 0.72, metalness: 0.55 });
+      this.matRocketBlue = new THREE.MeshStandardMaterial({ color: 0x2d648c, roughness: 0.48, metalness: 0.46 });
+      this.matRocketRed = new THREE.MeshStandardMaterial({ color: 0xb83828, roughness: 0.48, metalness: 0.42 });
+      this.matRocketCream = new THREE.MeshStandardMaterial({ color: 0xd4cab2, roughness: 0.56, metalness: 0.25 });
+      this.matPhoneBlue = new THREE.MeshStandardMaterial({ color: 0x1e5394, roughness: 0.44, metalness: 0.52 });
+      this.matBoothGlass = new THREE.MeshStandardMaterial({
+        color: 0x8db6cc, roughness: 0.14, metalness: 0.45, transparent: true, opacity: 0.36
+      });
+      this.matBirchBark = new THREE.MeshStandardMaterial({
+        map: this._createBirchBarkTexture(), roughness: 0.88, metalness: 0.02
+      });
+      this.matPoplarBark = new THREE.MeshStandardMaterial({ color: 0x4b4740, roughness: 0.94, metalness: 0.02 });
+      this.matFoliageBirch = new THREE.MeshStandardMaterial({ color: 0x787636, roughness: 0.92, metalness: 0.0 });
+      this.matFoliagePoplar = new THREE.MeshStandardMaterial({ color: 0x495936, roughness: 0.92, metalness: 0.0 });
+      this.matBeaconRed = new THREE.MeshBasicMaterial({ color: 0xff2a1a });
 
       this.runeTexData = rune;
 
@@ -413,9 +597,16 @@
       this._buildGarbageShed();
       this._buildSandboxAndTrzepak();
       this._buildSwings();
+      this._buildPlaygroundRocket();
+      this._buildCourtyardMicroArch();
       this._buildParkedCars();
       this._buildDumpsterZones();
       this._buildStreetlamps();
+      this._buildCornerNW_ConstructionYard();
+      this._buildCornerNE_BasketballCourt();
+      this._buildCornerSW_RepairRampAndWreck();
+      this._buildCornerSE_ShelterAndPipeArch();
+      this._buildRooftopDetails();
 
       // 4. PIWNICE I KANAŁY CIEPŁOWNICZE (POZIOM Y = -5.5)
       this._buildBasement();
@@ -535,6 +726,13 @@
           this._addBox(sx * 58, 11.65, sz * 44, 5.2, 0.7, 16.0, this.matConcrete, 4.0);
           this._addBox(sx * 44, 12.45, sz * 60.4, 16.0, 0.9, 0.35, this.matConcrete, 4.0);
           this._addBox(sx * 60.4, 12.45, sz * 44, 0.35, 0.9, 16.0, this.matConcrete, 4.0);
+
+          // Oprawa przemysłowa pod spodem narożnego łącznika (oświetla strefę w rogu)
+          this._addVisualBox(sx * 58, 11.24, sz * 58, 1.6, 0.14, 0.55, this.matMetal, 2.0);
+          this._addVisualBox(sx * 58, 11.15, sz * 58, 1.4, 0.08, 0.36, this.matFluorescent, 2.0);
+          const cornerLight = new THREE.PointLight(0xffb466, 1.85, 32);
+          cornerLight.position.set(sx * 58, 10.6, sz * 58);
+          this.group.add(cornerLight);
         }
       }
     }
@@ -563,7 +761,11 @@
         [-34.0, -34.0, 15.5, 13.5,  0.42, 14], // Rozjeżdżony skwer przy stacji Trafo i Ładzie
         [-39.0,  24.5, 12.5, 20.0,  0.08, 16], // Błotnisty pas między garażami a kontenerami Zachód
         [ 33.5, -28.0, 14.5, 17.5, -0.32, 15], // Błotniste pobocze między kioskiem, autami a kontenerami NE
-        [ 21.0,  34.5, 15.5, 13.0,  0.27, 14]  // Wydeptany trawnik za wiatą śmietnikową
+        [ 21.0,  34.5, 15.5, 13.0,  0.27, 14], // Wydeptany trawnik za wiatą śmietnikową
+        [ 16.5,   6.2,  8.5,  8.5,  0.15,  8], // Wydeptana ziemia pod Rakietą na placu zabaw
+        [-64.0, -61.0, 22.0, 22.0, -0.18, 14], // Rozjeżdżone błoto na składzie budowlanym NW
+        [-62.0,  63.0, 22.0, 20.0,  0.22, 12], // Zaolejona błotnista ziemia pod najazdem i wrakiem SW
+        [ 62.0,  62.0, 20.0, 18.0, -0.35, 14]  // Chwasty i błoto wokół grzybków schronu SE
       ];
 
       const planeGeo = new THREE.PlaneGeometry(1, 1);
@@ -843,6 +1045,875 @@
         });
       }
     }
+
+    // =========================================================
+    // KLASYCZNA RAKIETA-DRABINKA NA PLACU ZABAW (X = 16.5, Z = 6.2)
+    // =========================================================
+    _buildPlaygroundRocket() {
+      const cx = 16.5, cz = 6.2;
+      const rocket = new THREE.Group();
+      rocket.position.set(cx, 0, cz);
+      rocket.rotation.y = -0.35;
+
+      // 3 rozstawione stateczniki (spawane ramy z rur + blacha w kolorze PRL)
+      const finMat = this.matRocketRed;
+      const pipeMat = this.matRocketBlue;
+      for (let i = 0; i < 3; i++) {
+        const ang = (i / 3) * Math.PI * 2;
+        const finGroup = new THREE.Group();
+        finGroup.rotation.y = ang;
+
+        // Kształt statecznika z grubszej blachy + ramka z rurek
+        const finShape = new THREE.Shape();
+        finShape.moveTo(0.62, 0.65);
+        finShape.lineTo(1.58, 0.0);
+        finShape.lineTo(1.62, 0.42);
+        finShape.lineTo(1.05, 1.85);
+        finShape.lineTo(0.88, 1.85);
+        finShape.closePath();
+
+        const finGeo = new THREE.ExtrudeGeometry(finShape, { depth: 0.08, bevelEnabled: false });
+        finGeo.translate(0, 0, -0.04);
+        const finMesh = new THREE.Mesh(finGeo, finMat);
+        finMesh.castShadow = true;
+        finMesh.receiveShadow = true;
+        finGroup.add(finMesh);
+
+        // Noga podporowa rakiety wbita w ziemię
+        const foot = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.065, 0.65, 8), pipeMat);
+        foot.position.set(1.52, 0.32, 0);
+        finGroup.add(foot);
+
+        rocket.add(finGroup);
+      }
+
+      // Ażurowy kadłub z 6 profilowanych żeber z wygiętych rur stalowych
+      const rings = [
+        { y: 0.75, r: 0.76 },
+        { y: 1.65, r: 1.02 },
+        { y: 2.65, r: 1.04 },
+        { y: 3.60, r: 0.84 },
+        { y: 4.35, r: 0.56 }
+      ];
+
+      // Poziome obręcze stalowe
+      for (let k = 0; k < rings.length; k++) {
+        const torus = new THREE.Mesh(
+          new THREE.TorusGeometry(rings[k].r, 0.042, 8, 24),
+          k % 2 === 0 ? pipeMat : this.matRocketCream
+        );
+        torus.rotation.x = Math.PI / 2;
+        torus.position.y = rings[k].y;
+        torus.castShadow = true;
+        rocket.add(torus);
+      }
+
+      // 6 pionowych żeber łączących obręcze (wygięty obrys rakiety)
+      for (let i = 0; i < 6; i++) {
+        const ang = (i / 6) * Math.PI * 2;
+        const ca = Math.cos(ang), sa = Math.sin(ang);
+        for (let k = 0; k < rings.length - 1; k++) {
+          const p0 = new THREE.Vector3(ca * rings[k].r, rings[k].y, sa * rings[k].r);
+          const p1 = new THREE.Vector3(ca * rings[k + 1].r, rings[k + 1].y, sa * rings[k + 1].r);
+          const seg = p1.clone().sub(p0);
+          const len = seg.length();
+          const bar = new THREE.Mesh(new THREE.CylinderGeometry(0.036, 0.036, len, 6), pipeMat);
+          bar.position.copy(p0).addScaledVector(seg, 0.5);
+          bar.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), seg.normalize());
+          bar.castShadow = true;
+          rocket.add(bar);
+        }
+      }
+
+      // 2 okrągłe podesty z drewnianych desek w środku kadłuba
+      const deck1 = new THREE.Mesh(new THREE.CylinderGeometry(0.86, 0.86, 0.08, 16), this.matPallet);
+      deck1.position.y = 1.25;
+      deck1.receiveShadow = true;
+      const deck2 = new THREE.Mesh(new THREE.CylinderGeometry(0.92, 0.92, 0.08, 16), this.matPallet);
+      deck2.position.y = 2.65;
+      deck2.receiveShadow = true;
+      // Centralna rura zjazdowa w środku rakiety
+      const slidePole = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.045, 4.35, 8), this.matSwingChain);
+      slidePole.position.y = 2.18;
+      rocket.add(deck1, deck2, slidePole);
+
+      // Drabinka wejściowa z boku rakiety (szczebelki co 0.34 m)
+      const ladderX = 0.0, ladderZ = 1.06;
+      const railGeo = new THREE.CylinderGeometry(0.028, 0.028, 3.45, 6);
+      const railL = new THREE.Mesh(railGeo, this.matRocketCream);
+      railL.position.set(ladderX - 0.24, 1.72, ladderZ);
+      const railR = new THREE.Mesh(railGeo, this.matRocketCream);
+      railR.position.set(ladderX + 0.24, 1.72, ladderZ);
+      rocket.add(railL, railR);
+
+      const rungGeo = new THREE.CylinderGeometry(0.020, 0.020, 0.48, 6);
+      rungGeo.rotateZ(Math.PI / 2);
+      for (let ry = 0.35; ry <= 3.35; ry += 0.34) {
+        const rung = new THREE.Mesh(rungGeo, this.matRocketRed);
+        rung.position.set(ladderX, ry, ladderZ);
+        rocket.add(rung);
+      }
+
+      // Głowica / stożek dziobowy w pasy czerwono-kremowe + iglica antenowa na czubku
+      const coneLow = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.56, 0.65, 16), this.matRocketCream);
+      coneLow.position.y = 4.68;
+      coneLow.castShadow = true;
+      const coneTip = new THREE.Mesh(new THREE.ConeGeometry(0.28, 0.62, 16), this.matRocketRed);
+      coneTip.position.y = 5.31;
+      coneTip.castShadow = true;
+      const spire = new THREE.Mesh(new THREE.CylinderGeometry(0.015, 0.032, 0.85, 6), this.matSwingChain);
+      spire.position.y = 5.95;
+      const orb = new THREE.Mesh(new THREE.SphereGeometry(0.09, 8, 8), this.matRocketRed);
+      orb.position.y = 6.38;
+      rocket.add(coneLow, coneTip, spire, orb);
+
+      this.group.add(rocket);
+
+      // Kolider centralny rakiety (pozwala biegać wokół stateczników i osłaniać się przed ostrzałem)
+      this.colliders.push({
+        minX: cx - 0.95, maxX: cx + 0.95,
+        minY: 0, maxY: 4.5,
+        minZ: cz - 0.95, maxZ: cz + 0.95,
+        isRamp: false
+      });
+    }
+
+    // =========================================================
+    // DROBNA ARCHITEKTURA NA PODWÓRKU: BUDKA TELEFONICZNA, SŁUP OGŁOSZENIOWY,
+    // ŁAWKI, GAZONY I KRZYWE DRZEWA (BRZOZY I TOPOLE)
+    // =========================================================
+    _buildCourtyardMicroArch() {
+      // 1. BUDKA TELEFONICZNA PRL / LATA 90. (X = 12.0, Z = -23.5)
+      this._addPhoneBooth(12.0, -23.5, 0.06);
+
+      // 2. OKRĄGŁY SŁUP OGŁOSZENIOWY Z PLAKATAMI (X = -13.5, Z = -2.5)
+      this._addAdvertisingPillar(-13.5, -2.5);
+
+      // 3. ŁAWKI OSIEDLOWE Z BETONOWYMI NOGAMI (4 szt.)
+      this._addBench(-7.5, -10.6,  0.05);
+      this._addBench( 7.5,  10.6,  Math.PI - 0.04);
+      this._addBench(18.4,   1.9, -Math.PI / 2 + 0.06);
+      this._addBench(-18.1, -8.1,  0.12);
+
+      // 4. BETONOWE GAZONY Z KRZAKAMI (4 szt.)
+      this._addPlanter(-8.3,   9.5);
+      this._addPlanter( 8.3,  -9.5);
+      this._addPlanter(16.9, -25.6);
+      this._addPlanter(-15.6, 26.4);
+
+      // 5. WYSOKIE, LEKKO KRZYWE BRZOZY I TOPOLE (6 szt.)
+      this._addTree(-29.8, -12.8, 'birch',  9.4, 0.4);
+      this._addTree( 31.4,  15.4, 'birch',  8.8, 1.7);
+      this._addTree(-15.3, -29.3, 'poplar', 11.2, 2.5);
+      this._addTree( 17.7,  30.7, 'poplar', 10.6, 0.9);
+      this._addTree(-29.3,  18.7, 'birch',  9.0, 3.1);
+      this._addTree( 32.2, -15.8, 'poplar', 10.8, 4.2);
+    }
+
+    _addPhoneBooth(x, z, rotY = 0) {
+      const booth = new THREE.Group();
+      booth.position.set(x, 0, z);
+      booth.rotation.y = rotY;
+
+      const W = 1.16, D = 1.16, H = 2.38;
+      // Podstawa betonowa
+      const base = new THREE.Mesh(new THREE.BoxGeometry(W + 0.12, 0.10, D + 0.12), this.matConcrete);
+      base.position.y = 0.05;
+      booth.add(base);
+
+      // 4 narożne profile stalowe niebieskie
+      const postGeo = new THREE.BoxGeometry(0.08, H, 0.08);
+      for (const sx of [-1, 1]) {
+        for (const sz of [-1, 1]) {
+          const p = new THREE.Mesh(postGeo, this.matPhoneBlue);
+          p.position.set(sx * (W / 2 - 0.04), H / 2 + 0.06, sz * (D / 2 - 0.04));
+          p.castShadow = true;
+          booth.add(p);
+        }
+      }
+
+      // Dolne panele z blachy + przeszklenia na 3 ścianach (przód +Z otwarty)
+      const lowBack = new THREE.Mesh(new THREE.BoxGeometry(W - 0.08, 0.62, 0.05), this.matPhoneBlue);
+      lowBack.position.set(0, 0.41, -D / 2 + 0.04);
+      const lowL = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.62, D - 0.08), this.matPhoneBlue);
+      lowL.position.set(-W / 2 + 0.04, 0.41, 0);
+      const lowR = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.62, D - 0.08), this.matPhoneBlue);
+      lowR.position.set(W / 2 - 0.04, 0.41, 0);
+
+      const glassBack = new THREE.Mesh(new THREE.BoxGeometry(W - 0.14, 1.48, 0.03), this.matBoothGlass);
+      glassBack.position.set(0, 1.48, -D / 2 + 0.04);
+      const glassL = new THREE.Mesh(new THREE.BoxGeometry(0.03, 1.48, D - 0.14), this.matBoothGlass);
+      glassL.position.set(-W / 2 + 0.04, 1.48, 0);
+      const glassR = new THREE.Mesh(new THREE.BoxGeometry(0.03, 1.48, D - 0.14), this.matBoothGlass);
+      glassR.position.set(W / 2 - 0.04, 1.48, 0);
+      booth.add(lowBack, lowL, lowR, glassBack, glassL, glassR);
+
+      // Aparat telefoniczny na tylnej ściance + półka
+      const phoneBox = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.46, 0.18), this.matMetal);
+      phoneBox.position.set(0, 1.44, -D / 2 + 0.16);
+      const handset = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.24, 0.06), this.matCarTire);
+      handset.position.set(-0.18, 1.45, -D / 2 + 0.18);
+      const shelf = new THREE.Mesh(new THREE.BoxGeometry(0.68, 0.05, 0.26), this.matPhoneBlue);
+      shelf.position.set(0, 1.05, -D / 2 + 0.20);
+      booth.add(phoneBox, handset, shelf);
+
+      // Daszek + napis TELEFON + świecąca świetlówka wewnątrz pod Bloom
+      const roof = new THREE.Mesh(new THREE.BoxGeometry(W + 0.16, 0.26, D + 0.16), this.matPhoneBlue);
+      roof.position.set(0, H + 0.12, 0);
+      roof.castShadow = true;
+      const signTex = this.tex.getStencilSignTexture('TELEFON', '#144480', '#ffffff', '#63c5ff');
+      const signMat = new THREE.MeshBasicMaterial({ map: signTex });
+      const signF = new THREE.Mesh(new THREE.BoxGeometry(0.92, 0.20, 0.04), signMat);
+      signF.position.set(0, H + 0.12, D / 2 + 0.09);
+      const signB = new THREE.Mesh(new THREE.BoxGeometry(0.92, 0.20, 0.04), signMat);
+      signB.position.set(0, H + 0.12, -D / 2 - 0.09);
+      const tube = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.06, 0.14), this.matFluorescent);
+      tube.position.set(0, H - 0.04, 0);
+      booth.add(roof, signF, signB, tube);
+
+      this.group.add(booth);
+      this.colliders.push({
+        minX: x - 0.64, maxX: x + 0.64,
+        minY: 0, maxY: H + 0.26,
+        minZ: z - 0.64, maxZ: z + 0.64,
+        isRamp: false
+      });
+    }
+
+    _addAdvertisingPillar(x, z) {
+      const grp = new THREE.Group();
+      grp.position.set(x, 0, z);
+
+      const plinth = new THREE.Mesh(new THREE.CylinderGeometry(0.84, 0.90, 0.34, 16), this.matConcrete);
+      plinth.position.y = 0.17;
+      plinth.castShadow = true; plinth.receiveShadow = true;
+
+      const posterMat = new THREE.MeshStandardMaterial({
+        map: this._createPosterPillarTexture(), roughness: 0.72, metalness: 0.05
+      });
+      const drum = new THREE.Mesh(new THREE.CylinderGeometry(0.68, 0.68, 2.72, 18), posterMat);
+      drum.position.y = 0.34 + 1.36;
+      drum.castShadow = true; drum.receiveShadow = true;
+
+      const capMat = new THREE.MeshStandardMaterial({ color: 0x354d3f, roughness: 0.58, metalness: 0.52 });
+      const capRim = new THREE.Mesh(new THREE.CylinderGeometry(0.86, 0.86, 0.12, 16), capMat);
+      capRim.position.y = 3.10;
+      const capCone = new THREE.Mesh(new THREE.ConeGeometry(0.88, 0.52, 16), capMat);
+      capCone.position.y = 3.42;
+      capCone.castShadow = true;
+
+      grp.add(plinth, drum, capRim, capCone);
+      this.group.add(grp);
+
+      this.colliders.push({
+        minX: x - 0.78, maxX: x + 0.78,
+        minY: 0, maxY: 3.5,
+        minZ: z - 0.78, maxZ: z + 0.78,
+        isRamp: false
+      });
+    }
+
+    _addBench(x, z, rotY = 0) {
+      const b = new THREE.Group();
+      b.position.set(x, 0, z);
+      b.rotation.y = rotY;
+
+      const legGeo = new THREE.BoxGeometry(0.14, 0.44, 0.56);
+      for (const lx of [-0.95, 0.95]) {
+        const leg = new THREE.Mesh(legGeo, this.matConcrete);
+        leg.position.set(lx, 0.22, 0);
+        leg.castShadow = true;
+        b.add(leg);
+      }
+      const slatGeo = new THREE.BoxGeometry(2.3, 0.055, 0.14);
+      for (const sz of [-0.14, 0.04, 0.22]) {
+        const slat = new THREE.Mesh(slatGeo, this.matPallet);
+        slat.position.set(0, 0.47, sz);
+        slat.castShadow = true; slat.receiveShadow = true;
+        b.add(slat);
+      }
+      // Oparcie
+      const postGeo = new THREE.BoxGeometry(0.06, 0.46, 0.06);
+      for (const lx of [-0.95, 0.95]) {
+        const bp = new THREE.Mesh(postGeo, this.matRustRail);
+        bp.position.set(lx, 0.68, -0.24);
+        bp.rotation.x = -0.18;
+        b.add(bp);
+      }
+      for (const by of [0.68, 0.86]) {
+        const bSlat = new THREE.Mesh(slatGeo, this.matPallet);
+        bSlat.position.set(0, by, -0.26 - (by - 0.68) * 0.2);
+        bSlat.rotation.x = Math.PI / 2 - 0.18;
+        b.add(bSlat);
+      }
+
+      this.group.add(b);
+      const ca = Math.abs(Math.cos(rotY)), sa = Math.abs(Math.sin(rotY));
+      const hx = (ca * 2.3 + sa * 0.65) * 0.48;
+      const hz = (sa * 2.3 + ca * 0.65) * 0.48;
+      this.colliders.push({
+        minX: x - hx, maxX: x + hx,
+        minY: 0, maxY: 0.55,
+        minZ: z - hz, maxZ: z + hz,
+        isRamp: false
+      });
+    }
+
+    _addPlanter(x, z) {
+      const grp = new THREE.Group();
+      grp.position.set(x, 0, z);
+
+      const pot = new THREE.Mesh(new THREE.CylinderGeometry(0.76, 0.62, 0.56, 8), this.matConcrete);
+      pot.position.y = 0.28;
+      pot.castShadow = true; pot.receiveShadow = true;
+      const soil = new THREE.Mesh(new THREE.CylinderGeometry(0.66, 0.66, 0.08, 8), this.matPallet);
+      soil.position.y = 0.54;
+
+      // Rachityczny osiedlowy krzak
+      const bushGeo = new THREE.DodecahedronGeometry(0.38, 0);
+      const b1 = new THREE.Mesh(bushGeo, this.matFoliagePoplar);
+      b1.position.set(0.0, 0.82, 0.0); b1.scale.set(1.2, 0.85, 1.1);
+      const b2 = new THREE.Mesh(bushGeo, this.matFoliageBirch);
+      b2.position.set(0.24, 0.72, 0.16); b2.scale.set(0.7, 0.65, 0.7);
+      grp.add(pot, soil, b1, b2);
+      this.group.add(grp);
+
+      this.colliders.push({
+        minX: x - 0.72, maxX: x + 0.72,
+        minY: 0, maxY: 0.60,
+        minZ: z - 0.72, maxZ: z + 0.72,
+        isRamp: false
+      });
+    }
+
+    _addTree(x, z, kind = 'birch', height = 9.5, seed = 0) {
+      const grp = new THREE.Group();
+      grp.position.set(x, 0, z);
+
+      const isBirch = kind === 'birch';
+      const barkMat = isBirch ? this.matBirchBark : this.matPoplarBark;
+      const leafMat = isBirch ? this.matFoliageBirch : this.matFoliagePoplar;
+
+      // Lekko krzywy pień z 2 segmentów (smukły, nie zasłania walki)
+      const h1 = height * 0.55;
+      const h2 = height * 0.45;
+      const leanX = Math.sin(seed * 2.1) * 0.09;
+      const leanZ = Math.cos(seed * 1.7) * 0.09;
+
+      const t1 = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.27, h1, 8), barkMat);
+      t1.position.set(0, h1 / 2, 0);
+      t1.rotation.set(leanZ, 0, leanX);
+      t1.castShadow = true;
+      grp.add(t1);
+
+      const midX = -Math.sin(leanX) * h1;
+      const midZ = Math.sin(leanZ) * h1;
+      const t2 = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.18, h2, 7), barkMat);
+      t2.position.set(midX, h1 + h2 / 2 - 0.15, midZ);
+      t2.rotation.set(-leanZ * 0.6, 0, -leanX * 0.6);
+      t2.castShadow = true;
+      grp.add(t2);
+
+      // Rzadka, jesienno-szara korona wysoko nad ziemią (Y > 5.5 m)
+      const crownGeo = new THREE.DodecahedronGeometry(1.45, 0);
+      const puffs = isBirch
+        ? [
+            [0.0, 0.0, 0.0, 1.15, 1.35, 1.15],
+            [1.0, -1.1, 0.7, 0.85, 0.95, 0.85],
+            [-0.9, -0.7, -0.8, 0.90, 1.0, 0.90],
+            [0.4, 1.2, -0.4, 0.75, 0.95, 0.75]
+          ]
+        : [
+            [0.0, 0.2, 0.0, 1.0, 1.9, 1.0],
+            [0.7, -1.5, 0.5, 0.8, 1.3, 0.8],
+            [-0.7, -1.2, -0.6, 0.85, 1.4, 0.85],
+            [0.1, 1.9, 0.1, 0.7, 1.2, 0.7]
+          ];
+
+      for (const [ox, oy, oz, sx, sy, sz] of puffs) {
+        const puff = new THREE.Mesh(crownGeo, leafMat);
+        puff.position.set(midX + ox, height - 1.6 + oy, midZ + oz);
+        puff.scale.set(sx, sy, sz);
+        puff.rotation.set(seed + ox, seed * 2 + oz, oy);
+        grp.add(puff);
+      }
+
+      this.group.add(grp);
+      this.colliders.push({
+        minX: x - 0.32, maxX: x + 0.32,
+        minY: 0, maxY: height * 0.8,
+        minZ: z - 0.32, maxZ: z + 0.32,
+        isRamp: false
+      });
+    }
+
+    // =========================================================
+    // NAROŻNIK NW: PORZUCONY SKŁAD BUDOWLANY Z WIELKIEJ PŁYTY
+    // =========================================================
+    _buildCornerNW_ConstructionYard() {
+      // 1. Dwa betonowe stojaki A-frame z opartymi ukośnie wielkimi płytami prefabrykowanymi
+      this._addPrefabRack(-67.0, -50.0, 0.06);
+      this._addPrefabRack(-50.0, -68.0, Math.PI / 2 - 0.08);
+
+      // 2. Zardzewiały kontener / barak budowlany (X = -72, Z = -68)
+      this._addBox(-72.0, 1.35, -68.0, 6.2, 2.7, 2.6, this.matRustSteel, 3.0);
+      this._addVisualBox(-72.0, 2.74, -68.0, 6.4, 0.12, 2.8, this.matCorrugated, 3.0);
+      this._addVisualBox(-68.86, 1.15, -68.0, 0.08, 2.1, 1.0, this.matMetal, 2.0);
+      this._addVisualBox(-72.0, 1.65, -66.66, 1.5, 0.85, 0.08, this.matDarkWindow, 2.0);
+      const budowaMat = new THREE.MeshBasicMaterial({
+        map: this.tex.getStencilSignTexture('BUDOWA', '#522c1b', '#f2d06b', '#f2d06b')
+      });
+      this._addVisualBox(-72.0, 2.25, -66.65, 2.2, 0.56, 0.06, budowaMat, 0);
+
+      // 3. Wielkie żelbetowe kręgi kanalizacyjne wokół (-61, -62)
+      const ringPts = [
+        new THREE.Vector2(0.76, -0.58),
+        new THREE.Vector2(0.95, -0.58),
+        new THREE.Vector2(0.95,  0.58),
+        new THREE.Vector2(0.76,  0.58),
+        new THREE.Vector2(0.76, -0.58)
+      ];
+      const ringGeo = new THREE.LatheGeometry(ringPts, 18);
+
+      const sewerRings = [
+        { x: -62.5, y: 0.95, z: -61.5, rx: Math.PI / 2, rz: 0.35, stand: false }, // Leżący na boku
+        { x: -59.4, y: 0.95, z: -63.2, rx: Math.PI / 2, rz: -0.55, stand: false }, // Leżący na boku
+        { x: -60.6, y: 0.58, z: -60.0, rx: 0,           rz: 0,     stand: true  }, // Stojący pionowo
+        { x: -63.4, y: 0.58, z: -64.1, rx: 0,           rz: 0,     stand: true  }  // Stojący pionowo
+      ];
+      for (const sr of sewerRings) {
+        const mesh = new THREE.Mesh(ringGeo, this.matConcrete);
+        mesh.position.set(sr.x, sr.y, sr.z);
+        mesh.rotation.set(sr.rx, 0, sr.rz);
+        mesh.castShadow = true; mesh.receiveShadow = true;
+        this.group.add(mesh);
+
+        const hMax = sr.stand ? 1.16 : 1.90;
+        this.colliders.push({
+          minX: sr.x - 0.95, maxX: sr.x + 0.95,
+          minY: 0, maxY: hMax,
+          minZ: sr.z - 0.95, maxZ: sr.z + 0.95,
+          isRamp: false
+        });
+      }
+
+      // 4. Stosy palet z czerwonymi cegłami
+      this._addBrickPallet(-69.0, -59.0, 0.14);
+      this._addBrickPallet(-58.0, -73.0, -0.22);
+    }
+
+    _addPrefabRack(x, z, rotY = 0) {
+      const grp = new THREE.Group();
+      grp.position.set(x, 0, z);
+      grp.rotation.y = rotY;
+
+      // Stalowo-betonowa rama piramidalna
+      for (const rx of [-2.2, 0, 2.2]) {
+        const bar1 = new THREE.Mesh(new THREE.BoxGeometry(0.22, 2.9, 0.16), this.matRustSteel);
+        bar1.position.set(rx, 1.42, -0.42);
+        bar1.rotation.x = 0.28;
+        const bar2 = new THREE.Mesh(new THREE.BoxGeometry(0.22, 2.9, 0.16), this.matRustSteel);
+        bar2.position.set(rx, 1.42, 0.42);
+        bar2.rotation.x = -0.28;
+        grp.add(bar1, bar2);
+      }
+
+      // Dwie wielkie płyty prefabrykowane oparte ukośnie po obu stronach stojaka
+      for (const side of [-1, 1]) {
+        const slabGeo = new THREE.BoxGeometry(5.8, 2.85, 0.28);
+        this._applyBoxUV(slabGeo, 5.8, 2.85, 0.28, this.matPrefab, 3.8);
+        const slab = new THREE.Mesh(slabGeo, this.matPrefab);
+        slab.position.set(0, 1.44, side * 0.64);
+        slab.rotation.x = -side * 0.22;
+        slab.castShadow = true; slab.receiveShadow = true;
+        grp.add(slab);
+
+        // Uszy montażowe ze stali na górze płyty
+        for (const hx of [-2.0, 2.0]) {
+          const loop = new THREE.Mesh(new THREE.TorusGeometry(0.14, 0.03, 6, 10), this.matRustSteel);
+          loop.position.set(hx, 2.88, side * 0.34);
+          grp.add(loop);
+        }
+      }
+
+      this.group.add(grp);
+      const ca = Math.abs(Math.cos(rotY)), sa = Math.abs(Math.sin(rotY));
+      const hx = (ca * 6.0 + sa * 2.1) * 0.48;
+      const hz = (sa * 6.0 + ca * 2.1) * 0.48;
+      this.colliders.push({
+        minX: x - hx, maxX: x + hx,
+        minY: 0, maxY: 2.85,
+        minZ: z - hz, maxZ: z + hz,
+        isRamp: false
+      });
+    }
+
+    _addBrickPallet(x, z, rotY = 0) {
+      const grp = new THREE.Group();
+      grp.position.set(x, 0, z);
+      grp.rotation.y = rotY;
+
+      const pallet = new THREE.Mesh(new THREE.BoxGeometry(1.6, 0.18, 1.3), this.matPallet);
+      pallet.position.y = 0.09;
+      const stack = new THREE.Mesh(new THREE.BoxGeometry(1.42, 0.92, 1.12), this.matBrick);
+      stack.position.y = 0.18 + 0.46;
+      stack.castShadow = true; stack.receiveShadow = true;
+      const topRow = new THREE.Mesh(new THREE.BoxGeometry(0.88, 0.24, 0.72), this.matBrick);
+      topRow.position.set(-0.18, 1.22, 0.10);
+      grp.add(pallet, stack, topRow);
+      this.group.add(grp);
+
+      this.colliders.push({
+        minX: x - 0.85, maxX: x + 0.85,
+        minY: 0, maxY: 1.25,
+        minZ: z - 0.85, maxZ: z + 0.85,
+        isRamp: false
+      });
+    }
+
+    // =========================================================
+    // NAROŻNIK NE: ZDEWASTOWANE BOISKO „KLATKA” DO KOSZYKÓWKI
+    // =========================================================
+    _buildCornerNE_BasketballCourt() {
+      // 1. Płyta boiska z wyblakłymi białymi liniami (X: 48..72, Z: -72..-48)
+      const courtMat = new THREE.MeshStandardMaterial({
+        map: this._createBasketballCourtTexture(),
+        roughness: 0.90,
+        metalness: 0.05
+      });
+      const courtGeo = new THREE.PlaneGeometry(24, 24);
+      courtGeo.rotateX(-Math.PI / 2);
+      const court = new THREE.Mesh(courtGeo, courtMat);
+      court.position.set(60.0, 0.022, -60.0);
+      court.receiveShadow = true;
+      this.group.add(court);
+
+      // 2. Przechylony słup stalowy z tablicą i zardzewiałą obręczą przy wschodniej linii (X = 70.2, Z = -60.0)
+      const hoop = new THREE.Group();
+      hoop.position.set(70.2, 0, -60.0);
+      hoop.rotation.z = 0.06; // Lekkie przechylenie od czasu i wiatru
+
+      const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.13, 3.85, 8), this.matRustSteel);
+      pole.position.y = 1.925;
+      pole.castShadow = true;
+      const arm = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.12, 0.12), this.matRustSteel);
+      arm.position.set(-0.45, 3.55, 0);
+
+      // Tablica z białej płyty z wyblakłym czerwonym kwadratem celowniczym
+      const board = new THREE.Mesh(new THREE.BoxGeometry(0.10, 1.15, 1.75), this.matRocketCream);
+      board.position.set(-0.92, 3.58, 0);
+      board.castShadow = true;
+      const sqFrame = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.48, 0.62), this.matRocketRed);
+      sqFrame.position.set(-0.92, 3.42, 0);
+      const sqInner = new THREE.Mesh(new THREE.BoxGeometry(0.13, 0.36, 0.50), this.matRocketCream);
+      sqInner.position.set(-0.92, 3.42, 0);
+
+      // Zardzewiała obręcz + resztki łańcuchowej siatki
+      const rim = new THREE.Mesh(new THREE.TorusGeometry(0.24, 0.025, 8, 16), this.matRocketRed);
+      rim.rotation.x = Math.PI / 2;
+      rim.position.set(-1.22, 3.16, 0);
+
+      hoop.add(pole, arm, board, sqFrame, sqInner, rim);
+      for (let i = 0; i < 6; i++) {
+        const a = (i / 6) * Math.PI * 2;
+        const strand = new THREE.Mesh(new THREE.CylinderGeometry(0.008, 0.008, 0.34, 4), this.matSwingChain);
+        strand.position.set(-1.22 + Math.cos(a) * 0.21, 2.98, Math.sin(a) * 0.21);
+        strand.rotation.z = (i % 2 === 0 ? 0.12 : -0.15);
+        hoop.add(strand);
+      }
+      this.group.add(hoop);
+      this.colliders.push({
+        minX: 69.9, maxX: 70.5, minY: 0, maxY: 3.8, minZ: -60.3, maxZ: -59.7, isRamp: false
+      });
+
+      // 3. Pogięty piłkochwyt z siatki na rurach wzdłuż krawędzi Północnej (Z=-72) i Wschodniej (X=72)
+      const fenceMat = new THREE.MeshStandardMaterial({
+        map: this._createFenceMeshTexture(),
+        transparent: true,
+        alphaTest: 0.15,
+        side: THREE.DoubleSide,
+        roughness: 0.65,
+        metalness: 0.55
+      });
+
+      // Siatka Północna (X: 48..72, Z = -72, wys. 4.0 m)
+      const fenceN = new THREE.Mesh(new THREE.PlaneGeometry(24, 3.8), fenceMat);
+      fenceN.position.set(60.0, 2.0, -72.0);
+      this.group.add(fenceN);
+      // Siatka Wschodnia (Z: -72..-48, X = 72, wys. 4.0 m)
+      const fenceE = new THREE.Mesh(new THREE.PlaneGeometry(24, 3.8), fenceMat);
+      fenceE.rotation.y = Math.PI / 2;
+      fenceE.position.set(72.0, 2.0, -60.0);
+      this.group.add(fenceE);
+
+      const fPostGeo = new THREE.CylinderGeometry(0.055, 0.055, 4.1, 6);
+      for (let t = 0; t <= 24; t += 4) {
+        const tilt = (t === 8 || t === 16) ? 0.09 : 0.0;
+        const pN = new THREE.Mesh(fPostGeo, this.matRustRail);
+        pN.position.set(48 + t, 2.05, -72.0);
+        pN.rotation.x = tilt;
+        this.group.add(pN);
+
+        if (t > 0) {
+          const pE = new THREE.Mesh(fPostGeo, this.matRustRail);
+          pE.position.set(72.0, 2.05, -72 + t);
+          pE.rotation.z = -tilt;
+          this.group.add(pE);
+        }
+      }
+      // Górne poprzeczki piłkochwytu
+      const railN = new THREE.Mesh(new THREE.BoxGeometry(24.2, 0.08, 0.08), this.matRustRail);
+      railN.position.set(60.0, 4.02, -72.0);
+      const railE = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.08, 24.2), this.matRustRail);
+      railE.position.set(72.0, 4.02, -60.0);
+      this.group.add(railN, railE);
+
+      // Kolider siatki piłkochwytu (zatrzymuje bieg, ale widać przez niego)
+      this.colliders.push({ minX: 48, maxX: 72.2, minY: 0, maxY: 4.1, minZ: -72.2, maxZ: -71.8, isRamp: false });
+      this.colliders.push({ minX: 71.8, maxX: 72.2, minY: 0, maxY: 4.1, minZ: -72, maxZ: -48, isRamp: false });
+
+      // 4. Niska, popękana ławka betonowa przy zachodniej linii boiska
+      this._addBench(45.5, -60.0, Math.PI / 2 + 0.04);
+    }
+
+    // =========================================================
+    // NAROŻNIK SW: NAJAZD WARSZTATOWY I WRAK AUTA NA CEGŁACH
+    // =========================================================
+    _buildCornerSW_RepairRampAndWreck() {
+      // 1. Osiedlowy stalowo-betonowy najazd warsztatowy (X: -61..-47, Z = 58, Y = 0..1.25 m)
+      // Podjazd od strony placu (X = -47 -> -53) + płaski podest serwisowy (X = -53 -> -61)
+      this._addRampX(-50.0, 0.0, 1.25, 57.15, 6.0, 0.72, -1, this.matRustSteel, true);
+      this._addRampX(-50.0, 0.0, 1.25, 58.85, 6.0, 0.72, -1, this.matRustSteel, true);
+      // Łącznik na rampie ułatwiający płynne wbieganie graczowi
+      this.colliders.push({
+        minX: -53.0, maxX: -47.0, minY: 0.0, maxY: 1.25,
+        minZ: 56.75, maxZ: 59.25, isRamp: true, openUnderneath: true, rampAxis: 'x', rampDir: -1
+      });
+
+      // Płaskie szyny na górze (Y = 1.15..1.25) + podpory betonowe + żółto-czarne odbojniki na końcu
+      this._addBox(-57.0, 1.18, 57.15, 8.0, 0.14, 0.74, this.matRustSteel, 3.0);
+      this._addBox(-57.0, 1.18, 58.85, 8.0, 0.14, 0.74, this.matRustSteel, 3.0);
+      for (const px of [-53.2, -57.0, -60.6]) {
+        this._addBox(px, 0.56, 57.15, 0.45, 1.12, 0.55, this.matConcrete, 2.5);
+        this._addBox(px, 0.56, 58.85, 0.45, 1.12, 0.55, this.matConcrete, 2.5);
+      }
+      this._addVisualBox(-60.9, 1.40, 57.15, 0.18, 0.30, 0.76, this.matRocketRed, 2.0);
+      this._addVisualBox(-60.9, 1.40, 58.85, 0.18, 0.30, 0.76, this.matRocketRed, 2.0);
+
+      // 2. Rozebrany wrak auta na stosach cegieł bez kół, z otwartą maską (X = -66, Z = 68)
+      const wx = -66.0, wz = 68.0, wRot = 0.52;
+      const wreck = new THREE.Group();
+      wreck.position.set(wx, 0, wz);
+      wreck.rotation.y = wRot;
+
+      const W = 1.66, L = 4.15, bodyH = 0.60, cabL = 1.90, cabH = 0.54;
+      const wreckMat = new THREE.MeshStandardMaterial({ color: 0x6b7c74, roughness: 0.78, metalness: 0.28 });
+
+      // 4 stosy czerwonych cegieł zamiast kół!
+      const brickPileGeo = new THREE.BoxGeometry(0.32, 0.34, 0.36);
+      for (const sx of [-0.66, 0.66]) {
+        for (const sz of [-1.25, 1.25]) {
+          const pile = new THREE.Mesh(brickPileGeo, this.matBrick);
+          pile.position.set(sx, 0.17, sz);
+          pile.castShadow = true;
+          wreck.add(pile);
+        }
+      }
+
+      const chassis = new THREE.Mesh(new THREE.BoxGeometry(W, bodyH, L), wreckMat);
+      chassis.position.set(0, 0.34 + bodyH / 2, 0);
+      chassis.castShadow = true; chassis.receiveShadow = true;
+      const cabin = new THREE.Mesh(new THREE.BoxGeometry(W - 0.16, cabH, cabL), wreckMat);
+      cabin.position.set(0, 0.34 + bodyH + cabH / 2 - 0.02, -0.22);
+      cabin.castShadow = true;
+      // Wybite/ciemne wnętrze kabiny + pordzewiały blok silnika pod uniesioną maską
+      const darkCav = new THREE.Mesh(new THREE.BoxGeometry(W - 0.10, cabH * 0.66, cabL - 0.22), this.matCarTire);
+      darkCav.position.set(0, 0.34 + bodyH + cabH * 0.5, -0.22);
+      const engine = new THREE.Mesh(new THREE.BoxGeometry(0.68, 0.36, 0.72), this.matRustSteel);
+      engine.position.set(0, 0.34 + bodyH + 0.08, 1.38);
+
+      // Otwarta na oścież maska przednia (+Z)
+      const hood = new THREE.Mesh(new THREE.BoxGeometry(W - 0.14, 0.07, 1.18), wreckMat);
+      hood.position.set(0, 0.34 + bodyH + 0.44, 1.12);
+      hood.rotation.x = -0.82;
+      hood.castShadow = true;
+
+      wreck.add(chassis, cabin, darkCav, engine, hood);
+      this.group.add(wreck);
+
+      this.colliders.push({
+        minX: wx - 2.0, maxX: wx + 2.0,
+        minY: 0, maxY: 1.55,
+        minZ: wz - 2.0, maxZ: wz + 2.0,
+        isRamp: false
+      });
+
+      // 3. Sterty starych opon i beczki po oleju przy najeździe i wraku
+      const tireGeo = new THREE.TorusGeometry(0.32, 0.11, 8, 14);
+      tireGeo.rotateX(Math.PI / 2);
+      const tireStacks = [
+        [-58.0, 69.8, 3], [-56.8, 70.4, 2], [-59.0, 70.9, 1],
+        [-70.2, 55.8, 3], [-69.1, 56.5, 2]
+      ];
+      for (const [tx, tz, count] of tireStacks) {
+        for (let k = 0; k < count; k++) {
+          const tMesh = new THREE.Mesh(tireGeo, this.matCarTire);
+          tMesh.position.set(tx + (k % 2) * 0.04, 0.11 + k * 0.21, tz - (k % 2) * 0.03);
+          tMesh.castShadow = true;
+          this.group.add(tMesh);
+        }
+      }
+
+      // Pordzewiałe beczki po oleju (nie wybuchają — służą za osłonę i klimat)
+      const oilDrumGeo = new THREE.CylinderGeometry(0.34, 0.34, 0.96, 12);
+      for (const [dx, dz, mat] of [[-58.6, 68.8, this.matRustSteel], [-70.8, 54.4, this.matPhoneBlue], [-71.5, 55.2, this.matRustSteel]]) {
+        const drum = new THREE.Mesh(oilDrumGeo, mat);
+        drum.position.set(dx, 0.48, dz);
+        drum.castShadow = true; drum.receiveShadow = true;
+        this.group.add(drum);
+      }
+      this.colliders.push({ minX: -59.5, maxX: -56.4, minY: 0, maxY: 1.0, minZ: 68.3, maxZ: 71.2, isRamp: false });
+      this.colliders.push({ minX: -72.0, maxX: -68.6, minY: 0, maxY: 1.0, minZ: 54.0, maxZ: 57.0, isRamp: false });
+    }
+
+    // =========================================================
+    // NAROŻNIK SE: ZAPLECZE TECHNICZNE, GRZYBKI SCHRONU I BRAMA RUR C.O.
+    // =========================================================
+    _buildCornerSE_ShelterAndPipeArch() {
+      // 1. Trzy brutalistyczne betonowe „grzybki” wentylacyjne schronu (świetna osłona w walce!)
+      for (const [mx, mz] of [[63.0, 50.0], [50.0, 63.0], [70.0, 70.0]]) {
+        this._addShelterMushroom(mx, mz);
+      }
+
+      // 2. Naziemna magistrala rur ciepłowniczych z wysoką bramą kompensacyjną Π (X: 58..74, Z = 62, Y = 4.6 m)
+      // Dwa fundamenty betonowe po bokach przejścia
+      this._addBox(58.0, 0.45, 62.0, 1.8, 0.9, 2.0, this.matConcrete, 3.0);
+      this._addBox(74.0, 0.45, 62.0, 1.8, 0.9, 2.0, this.matConcrete, 3.0);
+
+      // Para grubych rur w szarej izolacji pnąca się w górę, przeskakująca nad alejką i schodząca w dół
+      const vertGeo = new THREE.CylinderGeometry(0.28, 0.28, 4.1, 10);
+      const horizGeo = new THREE.CylinderGeometry(0.28, 0.28, 16.4, 10);
+      horizGeo.rotateZ(Math.PI / 2);
+      const kneeGeo = new THREE.SphereGeometry(0.31, 10, 8);
+      const bandGeo = new THREE.CylinderGeometry(0.32, 0.32, 0.55, 10);
+      bandGeo.rotateZ(Math.PI / 2);
+
+      for (const [dz, bandMat] of [[-0.48, this.matPipeRed], [0.48, this.matPipeBlue]]) {
+        const legW = new THREE.Mesh(vertGeo, this.matPipeIso);
+        legW.position.set(58.0, 2.65, 62.0 + dz); legW.castShadow = true;
+        const legE = new THREE.Mesh(vertGeo, this.matPipeIso);
+        legE.position.set(74.0, 2.65, 62.0 + dz); legE.castShadow = true;
+        const span = new THREE.Mesh(horizGeo, this.matPipeIso);
+        span.position.set(66.0, 4.70, 62.0 + dz); span.castShadow = true;
+
+        const kW = new THREE.Mesh(kneeGeo, bandMat); kW.position.set(58.0, 4.70, 62.0 + dz);
+        const kE = new THREE.Mesh(kneeGeo, bandMat); kE.position.set(74.0, 4.70, 62.0 + dz);
+        const bMid = new THREE.Mesh(bandGeo, bandMat); bMid.position.set(66.0, 4.70, 62.0 + dz);
+        this.group.add(legW, legE, span, kW, kE, bMid);
+      }
+
+      // Kolider pionowych nóg rur (góra otwarta — prześwit 4.2 m pod rurami!)
+      this.colliders.push({ minX: 57.5, maxX: 58.5, minY: 0, maxY: 4.8, minZ: 61.1, maxZ: 62.9, isRamp: false });
+      this.colliders.push({ minX: 73.5, maxX: 74.5, minY: 0, maxY: 4.8, minZ: 61.1, maxZ: 62.9, isRamp: false });
+
+      // 3. Betonowa kryza wyjścia ewakuacyjnego schronu z pancernym włazem (X = 64, Z = 73.5)
+      this._addBox(64.0, 0.55, 73.5, 4.2, 1.1, 3.0, this.matConcrete, 3.5);
+      this._addVisualBox(64.0, 1.14, 73.5, 1.8, 0.12, 1.4, this.matMetal, 2.0);
+      const wheel = new THREE.Mesh(new THREE.TorusGeometry(0.24, 0.04, 6, 12), this.matRocketRed);
+      wheel.rotation.x = Math.PI / 2;
+      wheel.position.set(64.0, 1.26, 73.5);
+      this.group.add(wheel);
+    }
+
+    _addShelterMushroom(x, z) {
+      // Podstawa betonowa
+      this._addBox(x, 0.25, z, 2.4, 0.5, 2.4, this.matConcrete, 3.0);
+      // Ciemna kratka czerpni powietrza (żaluzje)
+      this._addVisualBox(x, 0.85, z, 1.75, 0.72, 1.75, this.matCarTire, 2.0);
+      for (let ly = 0.60; ly <= 1.10; ly += 0.16) {
+        this._addVisualBox(x, ly, z, 1.84, 0.05, 1.84, this.matMetal, 2.0);
+      }
+      // Ciężki, nawisający betonowy kapelusz grzybka
+      const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.45, 2.05, 0.62, 4), this.matConcrete);
+      cap.position.set(x, 1.50, z);
+      cap.rotation.y = Math.PI / 4;
+      cap.castShadow = true; cap.receiveShadow = true;
+      this.group.add(cap);
+
+      this.colliders.push({
+        minX: x - 1.25, maxX: x + 1.25,
+        minY: 0, maxY: 1.75,
+        minZ: z - 1.25, maxZ: z + 1.25,
+        isRamp: false
+      });
+    }
+
+    // =========================================================
+    // DETALE NA DACHACH WSZYSTKICH 4 BLOKÓW (Y = 12.0):
+    // MASZYNOWNIE WIND, KOMINKI WENTYLACYJNE I ANTENY ZBIORCZE YAGI
+    // =========================================================
+    _buildRooftopDetails() {
+      for (const side of ['north', 'south', 'west', 'east']) {
+        // 1. Nadbudówka maszynowni windy na każdym dachu (u: -7..-1, v: 14..21, Y: 12.0..15.1)
+        this._addLocalBox(side, -7.0, -1.0, 12.0, 15.1, 14.0, 21.0, this.matConcrete, 4.0);
+        this._addLocalBox(side, -7.2, -0.8, 15.1, 15.35, 13.8, 21.2, this.matRoof, 4.0, false);
+        // Drzwi stalowe maszynowni od strony dachu
+        this._addLocalBox(side, -5.2, -3.2, 12.05, 14.25, 13.9, 14.05, this.matMetal, 2.0, false);
+
+        // Czerwone światło ostrzegawcze lotnicze na maszynowni (miga w update)
+        const [bx, bz] = this._toWorldPt(side, -4.0, 17.5);
+        const mast = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.05, 1.2, 6), this.matMetal);
+        mast.position.set(bx, 15.9, bz);
+        const beaconMat = this.matBeaconRed.clone();
+        const beacon = new THREE.Mesh(new THREE.SphereGeometry(0.14, 8, 8), beaconMat);
+        beacon.position.set(bx, 16.55, bz);
+        this.group.add(mast, beacon);
+        this.roofBeacons.push({ mesh: beacon, phase: Math.random() * Math.PI * 2 });
+
+        // 2. Cztery betonowe kominki wentylacyjne (wywiewki) na skrzydłach dachu — też jako osłony!
+        for (const cu of [-29, -18, 18, 29]) {
+          this._addLocalBox(side, cu - 1.1, cu + 1.1, 12.0, 13.35, 15.5, 17.5, this.matConcrete, 3.0);
+          this._addLocalBox(side, cu - 1.25, cu + 1.25, 13.35, 13.55, 15.35, 17.65, this.matRoof, 3.0, false);
+        }
+
+        // 3. Dwa maszty zbiorczych anten telewizyjnych (Yagi) na skrzydłach każdego bloku
+        for (const [au, av, aRot] of [[-24, 11.5, 0.4], [25, 18.0, -0.7]]) {
+          const [ax, az] = this._toWorldPt(side, au, av);
+          this._addTvAntennaMast(ax, 12.0, az, aRot);
+        }
+      }
+    }
+
+    _addTvAntennaMast(x, baseY, z, rotY = 0) {
+      const grp = new THREE.Group();
+      grp.position.set(x, baseY, z);
+      grp.rotation.y = rotY;
+
+      const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.055, 6.2, 6), this.matSwingChain);
+      pole.position.y = 3.1;
+      grp.add(pole);
+
+      // Dwa poziome bom-y Yagi z poprzeczkami (dipolami)
+      for (const [hy, ang, len] of [[4.6, 0.0, 2.2], [5.7, 0.85, 1.7]]) {
+        const yagi = new THREE.Group();
+        yagi.position.y = hy;
+        yagi.rotation.y = ang;
+
+        const boom = new THREE.Mesh(new THREE.BoxGeometry(len, 0.04, 0.04), this.matSwingChain);
+        yagi.add(boom);
+
+        for (let dx = -len / 2 + 0.15; dx <= len / 2 - 0.1; dx += 0.34) {
+          const elLen = 0.55 + (len / 2 - dx) * 0.35;
+          const el = new THREE.Mesh(new THREE.BoxGeometry(0.025, 0.025, elLen), this.matSwingChain);
+          el.position.x = dx;
+          yagi.add(el);
+        }
+        grp.add(yagi);
+      }
+
+      this.group.add(grp);
+    }
+
 
     // =========================================================
     // NIECHLUJNIE ZAPARKOWANE SAMOCHODY PRL / LAT 90. (13 SZT.)
@@ -1582,6 +2653,19 @@
       ctx.fillStyle = '#3c804c';
       ctx.fillRect((half + 30.7) * scale, (half - 41.2) * scale, 8.6 * scale, 4.4 * scale);
       ctx.fillRect((half - 46.7) * scale, (half + 12.7) * scale, 4.4 * scale, 8.6 * scale);
+
+      // Boisko NE (klatka)
+      ctx.strokeStyle = 'rgba(220, 224, 215, 0.5)';
+      ctx.lineWidth = 1;
+      ctx.strokeRect((half + 48) * scale, (half - 72) * scale, 24 * scale, 24 * scale);
+      // Skład budowlany NW, najazd SW, rury C.O. SE oraz rakieta na placu zabaw
+      ctx.fillStyle = '#8c5a3c';
+      ctx.fillRect((half - 75) * scale, (half - 70) * scale, 6.2 * scale, 3 * scale);
+      ctx.fillRect((half - 61) * scale, (half + 56.5) * scale, 14 * scale, 3 * scale);
+      ctx.fillStyle = '#c94332';
+      ctx.beginPath();
+      ctx.arc((half + 16.5) * scale, (half + 6.2) * scale, Math.max(2, 1.8 * scale), 0, Math.PI * 2);
+      ctx.fill();
     }
 
     update(dt, time) {
@@ -1592,6 +2676,10 @@
       // Delikatne bujanie dwóch huśtawek na wieczornym wietrze
       for (const sw of this.swingPivots) {
         sw.pivot.rotation.x = Math.sin(time * 1.35 + sw.phase) * sw.amp;
+      }
+      // Powolne pulsowanie czerwonych świateł lotniczych na dachach bloków
+      for (const rb of this.roofBeacons) {
+        rb.mesh.visible = Math.sin(time * 2.4 + rb.phase) > -0.25;
       }
       for (const tp of this.teleporters) {
         tp.portal.rotation.z = time * 2.2;
