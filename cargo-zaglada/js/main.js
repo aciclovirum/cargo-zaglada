@@ -18,10 +18,10 @@
       this.scene.add(this.camera);
 
       // Oświetlenie globalne
-      this.hemiLight = new THREE.HemisphereLight(0xffb48a, 0x26140e, 0.72);
+      this.hemiLight = new THREE.HemisphereLight(0xffcca3, 0x3d2116, 0.95);
       this.scene.add(this.hemiLight);
 
-      const dirLight = new THREE.DirectionalLight(0xffcf9e, 0.85);
+      const dirLight = new THREE.DirectionalLight(0xffcf9e, 0.9);
       dirLight.position.set(38, 60, 28);
       dirLight.castShadow = true;
       dirLight.shadow.mapSize.set(1024, 1024);
@@ -33,6 +33,16 @@
       dirLight.shadow.camera.top = d;
       dirLight.shadow.camera.bottom = -d;
       this.scene.add(dirLight);
+
+      // Post-processing HDR (UnrealBloomPass)
+      this.composer = null;
+      this.bloomPass = null;
+      this.bloomEnabled = true;
+      this._initPostProcessing();
+
+      // Atmosfera (żar nad lawą / pył kosmiczny)
+      this.atmosphere = null;
+      this.atmoSprite = this._createGlowSprite();
 
       // Podsystemy
       this.tex = new Quake.TextureFactory();
@@ -120,6 +130,205 @@
       requestAnimationFrame((t) => this._loop(t));
     }
 
+    _loadScript(url) {
+      return new Promise((resolve, reject) => {
+        const s = document.createElement('script');
+        s.src = url;
+        s.async = false;
+        s.onload = () => resolve();
+        s.onerror = () => reject(new Error('Nie udało się załadować: ' + url));
+        document.head.appendChild(s);
+      });
+    }
+
+    async _initPostProcessing() {
+      try {
+        if (!THREE.EffectComposer || !THREE.UnrealBloomPass) {
+          const rev = THREE.REVISION || '128';
+          const base = `https://cdn.jsdelivr.net/npm/three@0.${rev}.0/examples/js`;
+          const addons = [
+            `${base}/shaders/CopyShader.js`,
+            `${base}/shaders/LuminosityHighPassShader.js`,
+            `${base}/postprocessing/EffectComposer.js`,
+            `${base}/postprocessing/RenderPass.js`,
+            `${base}/postprocessing/ShaderPass.js`,
+            `${base}/postprocessing/UnrealBloomPass.js`
+          ];
+          for (const url of addons) {
+            await this._loadScript(url);
+          }
+        }
+
+        if (THREE.EffectComposer && THREE.RenderPass && THREE.UnrealBloomPass) {
+          const composer = new THREE.EffectComposer(this.renderer);
+          const renderPass = new THREE.RenderPass(this.scene, this.camera);
+          composer.addPass(renderPass);
+
+          const bloomPass = new THREE.UnrealBloomPass(
+            new THREE.Vector2(window.innerWidth, window.innerHeight),
+            0.55, // Siła poświaty HDR
+            0.48, // Promień rozproszenia
+            0.84  // Próg jasności (świeci tylko lawa, plazma, neony i ogień)
+          );
+          composer.addPass(bloomPass);
+
+          this.composer = composer;
+          this.bloomPass = bloomPass;
+        }
+      } catch (err) {
+        console.warn('Tryb HDR Bloom niedostępny, używam standardowego renderera:', err);
+        this.composer = null;
+        this.bloomPass = null;
+      }
+    }
+
+    _createGlowSprite() {
+      const c = document.createElement('canvas');
+      c.width = 32;
+      c.height = 32;
+      const ctx = c.getContext('2d');
+      const grad = ctx.createRadialGradient(16, 16, 0, 16, 16, 16);
+      grad.addColorStop(0.0, 'rgba(255, 255, 255, 1.0)');
+      grad.addColorStop(0.35, 'rgba(255, 240, 210, 0.75)');
+      grad.addColorStop(1.0, 'rgba(255, 200, 150, 0.0)');
+      ctx.fillStyle = grad;
+      ctx.fillRect(0, 0, 32, 32);
+      const tex = new THREE.CanvasTexture(c);
+      tex.needsUpdate = true;
+      return tex;
+    }
+
+    _rebuildAtmosphere(skyType) {
+      if (this.atmosphere) {
+        this.scene.remove(this.atmosphere.points);
+        this.atmosphere.points.geometry.dispose();
+        this.atmosphere.points.material.dispose();
+        this.atmosphere = null;
+      }
+
+      const isSpace = skyType === 'space';
+      const count = isSpace ? 460 : 400;
+      const positions = new Float32Array(count * 3);
+      const colors = new Float32Array(count * 3);
+      const meta = new Float32Array(count * 4); // vx, vy, vz, phase
+
+      const col = new THREE.Color();
+
+      for (let i = 0; i < count; i++) {
+        if (isSpace) {
+          // Dryfujący pył kosmiczny i drobiny energii wokół platform orbitalnych
+          positions[i * 3] = (Math.random() - 0.5) * 150;
+          positions[i * 3 + 1] = -8 + Math.random() * 28;
+          positions[i * 3 + 2] = (Math.random() - 0.5) * 150;
+
+          const pick = Math.random();
+          if (pick < 0.45) col.setHex(0x66e0ff);
+          else if (pick < 0.78) col.setHex(0xc480ff);
+          else col.setHex(0xffffff);
+
+          meta[i * 4] = (Math.random() - 0.5) * 0.45;
+          meta[i * 4 + 1] = (Math.random() - 0.5) * 0.25;
+          meta[i * 4 + 2] = (Math.random() - 0.5) * 0.45;
+          meta[i * 4 + 3] = Math.random() * Math.PI * 2;
+        } else {
+          // Iskry i żar unoszące się nad kalderą lawy (65%) oraz na dziedzińcu Twierdzy (35%)
+          const overLava = i < count * 0.65;
+          if (overLava) {
+            positions[i * 3] = (Math.random() - 0.5) * 24;
+            positions[i * 3 + 1] = -1.1 + Math.random() * 14.5;
+            positions[i * 3 + 2] = (Math.random() - 0.5) * 24;
+          } else {
+            positions[i * 3] = (Math.random() - 0.5) * 135;
+            positions[i * 3 + 1] = -4.5 + Math.random() * 16.0;
+            positions[i * 3 + 2] = (Math.random() - 0.5) * 135;
+          }
+
+          const heat = Math.random();
+          if (heat < 0.4) col.setHex(0xff5511);
+          else if (heat < 0.8) col.setHex(0xffaa22);
+          else col.setHex(0xffe680);
+
+          meta[i * 4] = (Math.random() - 0.5) * 0.6;
+          meta[i * 4 + 1] = 1.2 + Math.random() * 2.2; // Unoszenie w górę
+          meta[i * 4 + 2] = (Math.random() - 0.5) * 0.6;
+          meta[i * 4 + 3] = Math.random() * Math.PI * 2;
+        }
+
+        colors[i * 3] = col.r;
+        colors[i * 3 + 1] = col.g;
+        colors[i * 3 + 2] = col.b;
+      }
+
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+      geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+
+      const mat = new THREE.PointsMaterial({
+        size: isSpace ? 0.24 : 0.26,
+        map: this.atmoSprite,
+        vertexColors: true,
+        transparent: true,
+        opacity: isSpace ? 0.72 : 0.88,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false
+      });
+
+      const points = new THREE.Points(geo, mat);
+      points.frustumCulled = false;
+      this.scene.add(points);
+
+      this.atmosphere = {
+        isSpace,
+        count,
+        points,
+        positions,
+        meta
+      };
+    }
+
+    _updateAtmosphere(dt, time) {
+      if (!this.atmosphere) return;
+      const { isSpace, count, points, positions, meta } = this.atmosphere;
+
+      for (let i = 0; i < count; i++) {
+        const idx = i * 3;
+        const mIdx = i * 4;
+        const phase = meta[mIdx + 3];
+
+        if (isSpace) {
+          positions[idx] += (meta[mIdx] + Math.sin(time * 0.6 + phase) * 0.18) * dt;
+          positions[idx + 1] += (meta[mIdx + 1] + Math.cos(time * 0.8 + phase) * 0.14) * dt;
+          positions[idx + 2] += (meta[mIdx + 2] + Math.cos(time * 0.6 + phase) * 0.18) * dt;
+
+          if (positions[idx] > 76) positions[idx] = -76;
+          else if (positions[idx] < -76) positions[idx] = 76;
+          if (positions[idx + 2] > 76) positions[idx + 2] = -76;
+          else if (positions[idx + 2] < -76) positions[idx + 2] = 76;
+          if (positions[idx + 1] > 20) positions[idx + 1] = -8;
+          else if (positions[idx + 1] < -8) positions[idx + 1] = 20;
+        } else {
+          const overLava = i < count * 0.65;
+          positions[idx] += (meta[mIdx] + Math.sin(time * 2.1 + phase) * 0.65) * dt;
+          positions[idx + 1] += meta[mIdx + 1] * dt;
+          positions[idx + 2] += (meta[mIdx + 2] + Math.cos(time * 1.9 + phase) * 0.65) * dt;
+
+          if (overLava) {
+            if (positions[idx + 1] > 13.5) {
+              positions[idx] = (Math.random() - 0.5) * 23;
+              positions[idx + 1] = -1.1;
+              positions[idx + 2] = (Math.random() - 0.5) * 23;
+            }
+          } else if (positions[idx + 1] > 12.5) {
+            positions[idx] = (Math.random() - 0.5) * 135;
+            positions[idx + 1] = -4.5;
+            positions[idx + 2] = (Math.random() - 0.5) * 135;
+          }
+        }
+      }
+
+      points.geometry.attributes.position.needsUpdate = true;
+    }
+
     _loadMap(mapId) {
       const cfg = Quake.CONFIG.MAPS[mapId] || Quake.CONFIG.MAPS.twierdza;
       this.currentMapId = cfg.id;
@@ -152,6 +361,7 @@
 
       this.physics.map = this.map;
       this.enemies.map = this.map;
+      this._rebuildAtmosphere(cfg.skyType);
 
       const label = document.getElementById('minimap-label');
       if (label) label.textContent = cfg.minimapLabel;
@@ -289,21 +499,34 @@
       if (q === 'high') {
         this.renderer.shadowMap.enabled = true;
         this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+        this.bloomEnabled = true;
+        if (this.bloomPass) this.bloomPass.strength = 0.55;
       } else if (q === 'medium') {
         this.renderer.shadowMap.enabled = false;
         this.renderer.setPixelRatio(1);
+        this.bloomEnabled = true;
+        if (this.bloomPass) this.bloomPass.strength = 0.38;
       } else if (q === 'retro') {
         this.renderer.shadowMap.enabled = false;
         this.renderer.setPixelRatio(0.45);
+        this.bloomEnabled = false;
         this.canvas.classList.add('pixelated');
       }
-      this.renderer.setSize(window.innerWidth, window.innerHeight);
+      this._onResize();
     }
 
     _onResize() {
-      this.camera.aspect = window.innerWidth / window.innerHeight;
+      const w = window.innerWidth;
+      const h = window.innerHeight;
+      this.camera.aspect = w / h;
       this.camera.updateProjectionMatrix();
-      this.renderer.setSize(window.innerWidth, window.innerHeight);
+      this.renderer.setSize(w, h);
+      if (this.composer) {
+        this.composer.setSize(w, h);
+      }
+      if (this.bloomPass && this.bloomPass.resolution) {
+        this.bloomPass.resolution.set(w, h);
+      }
     }
 
     _readProfile() {
@@ -471,7 +694,11 @@
       b.respawnTimer = 18;
 
       this.audio.playExplosion();
-      this.particles.spawnBurst(b.pos, 0xff5511, 26, 12);
+      if (this.particles.spawnExplosion) {
+        this.particles.spawnExplosion(b.pos, 0xff5511, 6.5);
+      } else {
+        this.particles.spawnBurst(b.pos, 0xff5511, 26, 12);
+      }
 
       if (broadcast && this.mode === 'turniej') {
         this.network.broadcast({ type: 'barrel', index });
@@ -671,7 +898,7 @@
       const mc = document.getElementById('minimap');
       const ctx = mc.getContext('2d');
       const w = mc.width;
-      const mapSize = (this.map && this.map.mapSize) ? this.map.mapSize : 96;
+      const mapSize = (this.map && this.map.mapSize) ? this.map.mapSize : 164;
       const half = mapSize / 2;
       const scale = w / mapSize;
 
@@ -721,6 +948,7 @@
       const elapsed = now / 1000;
 
       if (this.map) this.map.update(dt, elapsed);
+      this._updateAtmosphere(dt, elapsed);
       this.particles.update(dt);
 
       if (this.isPlaying && !this.paused && !this.roundOver) {
@@ -806,7 +1034,11 @@
         this._drawMinimap();
       }
 
-      this.renderer.render(this.scene, this.camera);
+      if (this.composer && this.bloomEnabled) {
+        this.composer.render(dt);
+      } else {
+        this.renderer.render(this.scene, this.camera);
+      }
       requestAnimationFrame((t) => this._loop(t));
     }
 
