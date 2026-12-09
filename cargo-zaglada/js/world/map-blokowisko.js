@@ -18,6 +18,8 @@
       this.pickups = [];
       this.barrels = [];
       this.neonLights = [];
+      this.swingPivots = [];
+      this.puddleMats = [];
 
       // Punkty odradzania: podwórko, narożne dachy bloków oraz korytarze piwniczne
       this.spawnPoints = [
@@ -40,6 +42,11 @@
 
     dispose() {
       this.scene.remove(this.group);
+    }
+
+    _hash(x, y, seed = 1) {
+      const n = Math.sin(x * 127.1 + y * 311.7 + seed * 74.7) * 43758.5453123;
+      return n - Math.floor(n);
     }
 
     _subtractRect(rects, hole) {
@@ -140,6 +147,132 @@
       }
     }
 
+    // Proceduralna tekstura błotnistej ziemi z nieregularnym brzegiem i rzadką trawą
+    _createMudPatchTexture() {
+      const size = 256;
+      const cAlb = document.createElement('canvas');
+      cAlb.width = size; cAlb.height = size;
+      const ctxA = cAlb.getContext('2d');
+
+      const cBmp = document.createElement('canvas');
+      cBmp.width = size; cBmp.height = size;
+      const ctxB = cBmp.getContext('2d');
+
+      const cRgh = document.createElement('canvas');
+      cRgh.width = size; cRgh.height = size;
+      const ctxR = cRgh.getContext('2d');
+
+      ctxA.clearRect(0, 0, size, size);
+      ctxB.fillStyle = '#808080'; ctxB.fillRect(0, 0, size, size);
+      ctxR.fillStyle = '#dcdcdc'; ctxR.fillRect(0, 0, size, size);
+
+      const cx = size / 2, cy = size / 2;
+
+      // Nieregularna plama wilgotnego błota (miękkie przenikanie z asfaltem)
+      for (let i = 0; i < 42; i++) {
+        const ang = (i / 42) * Math.PI * 2;
+        const dist = this._hash(i, 1, 17) * 56;
+        const px = cx + Math.cos(ang) * dist;
+        const py = cy + Math.sin(ang) * dist;
+        const rad = 36 + this._hash(i, 2, 17) * 44;
+
+        const gA = ctxA.createRadialGradient(px, py, rad * 0.25, px, py, rad);
+        const darkTone = i % 3 === 0;
+        gA.addColorStop(0.0, darkTone ? 'rgba(54, 41, 30, 0.96)' : 'rgba(72, 56, 40, 0.92)');
+        gA.addColorStop(0.65, 'rgba(62, 48, 35, 0.72)');
+        gA.addColorStop(1.0, 'rgba(52, 40, 30, 0.0)');
+        ctxA.fillStyle = gA;
+        ctxA.beginPath(); ctxA.arc(px, py, rad, 0, Math.PI * 2); ctxA.fill();
+
+        const gR = ctxR.createRadialGradient(px, py, 2, px, py, rad * 0.85);
+        gR.addColorStop(0.0, darkTone ? 'rgba(85, 85, 85, 0.65)' : 'rgba(185, 185, 185, 0.45)');
+        gR.addColorStop(1.0, 'rgba(215, 215, 215, 0.0)');
+        ctxR.fillStyle = gR;
+        ctxR.beginPath(); ctxR.arc(px, py, rad, 0, Math.PI * 2); ctxR.fill();
+      }
+
+      // Koleiny, kamyki i rozjeżdżona glina
+      for (let i = 0; i < 900; i++) {
+        const ang = this._hash(i, 3, 29) * Math.PI * 2;
+        const rad = Math.sqrt(this._hash(i, 4, 29)) * 102;
+        const px = cx + Math.cos(ang) * rad;
+        const py = cy + Math.sin(ang) * rad;
+        const sz = 1.5 + this._hash(i, 5, 29) * 3.8;
+        const pick = this._hash(i, 6, 29);
+
+        if (pick < 0.45) {
+          ctxA.fillStyle = 'rgba(36, 26, 18, 0.42)';
+          ctxB.fillStyle = 'rgba(42, 42, 42, 0.45)';
+        } else if (pick < 0.80) {
+          ctxA.fillStyle = 'rgba(92, 74, 54, 0.34)';
+          ctxB.fillStyle = 'rgba(210, 210, 210, 0.35)';
+        } else {
+          // Rzadkie kępki wydeptanej, przybrudzonej trawy w błocie
+          ctxA.fillStyle = 'rgba(66, 86, 42, 0.72)';
+          ctxB.fillStyle = 'rgba(235, 235, 235, 0.50)';
+        }
+        ctxA.fillRect(px, py, sz, sz);
+        ctxB.fillRect(px, py, sz, sz);
+      }
+
+      // Kilka wyraźniejszych, drobnych kęp trawy przy krawędziach błota
+      for (let i = 0; i < 28; i++) {
+        const ang = this._hash(i, 8, 43) * Math.PI * 2;
+        const dist = 28 + this._hash(i, 9, 43) * 66;
+        const px = cx + Math.cos(ang) * dist;
+        const py = cy + Math.sin(ang) * dist;
+        const r = 6 + this._hash(i, 10, 43) * 12;
+        const gG = ctxA.createRadialGradient(px, py, 1, px, py, r);
+        gG.addColorStop(0.0, 'rgba(72, 96, 44, 0.85)');
+        gG.addColorStop(0.6, 'rgba(58, 78, 36, 0.48)');
+        gG.addColorStop(1.0, 'rgba(58, 78, 36, 0.0)');
+        ctxA.fillStyle = gG;
+        ctxA.beginPath(); ctxA.arc(px, py, r, 0, Math.PI * 2); ctxA.fill();
+      }
+
+      const map = new THREE.CanvasTexture(cAlb);
+      const bumpMap = new THREE.CanvasTexture(cBmp);
+      const roughnessMap = new THREE.CanvasTexture(cRgh);
+      map.needsUpdate = true;
+      bumpMap.needsUpdate = true;
+      roughnessMap.needsUpdate = true;
+      return { map, bumpMap, roughnessMap };
+    }
+
+    // Tekstura miękkiego, pionowego stożka mgły sodowej pod latarnią
+    _createLampConeTexture() {
+      const c = document.createElement('canvas');
+      c.width = 64; c.height = 128;
+      const ctx = c.getContext('2d');
+      const g = ctx.createLinearGradient(0, 0, 0, 128);
+      g.addColorStop(0.0, 'rgba(255, 195, 110, 0.62)');
+      g.addColorStop(0.22, 'rgba(255, 138, 34, 0.32)');
+      g.addColorStop(0.65, 'rgba(255, 110, 18, 0.11)');
+      g.addColorStop(1.0, 'rgba(255, 95, 10, 0.0)');
+      ctx.fillStyle = g;
+      ctx.fillRect(0, 0, 64, 128);
+      const tex = new THREE.CanvasTexture(c);
+      tex.needsUpdate = true;
+      return tex;
+    }
+
+    // Tekstura radialnej łuny sodowej (halo wokół żarówki + ciepła plama na ziemi)
+    _createSodiumGlowTexture() {
+      const c = document.createElement('canvas');
+      c.width = 128; c.height = 128;
+      const ctx = c.getContext('2d');
+      const g = ctx.createRadialGradient(64, 64, 2, 64, 64, 64);
+      g.addColorStop(0.0, 'rgba(255, 226, 160, 0.95)');
+      g.addColorStop(0.25, 'rgba(255, 145, 38, 0.58)');
+      g.addColorStop(0.62, 'rgba(255, 105, 16, 0.20)');
+      g.addColorStop(1.0, 'rgba(255, 90, 0, 0.0)');
+      ctx.fillStyle = g;
+      ctx.fillRect(0, 0, 128, 128);
+      const tex = new THREE.CanvasTexture(c);
+      tex.needsUpdate = true;
+      return tex;
+    }
+
     build() {
       const prefab = this.tex.getPrefabWallTextures(1, 1);
       const concrete = this.tex.getConcreteTextures(1, 1);
@@ -196,10 +329,21 @@
       this.matPipeRed = new THREE.MeshStandardMaterial({ color: 0xb83227, roughness: 0.45, metalness: 0.45 });
       this.matPipeBlue = new THREE.MeshStandardMaterial({ color: 0x2a6fb8, roughness: 0.45, metalness: 0.45 });
       this.matFluorescent = new THREE.MeshBasicMaterial({ color: 0xd8f6ff });
-      this.matSodiumBulb = new THREE.MeshBasicMaterial({ color: 0xffb85c });
+      this.matSodiumBulb = new THREE.MeshBasicMaterial({ color: 0xffb347 });
       this.matSand = new THREE.MeshStandardMaterial({ color: 0xb89c6b, roughness: 0.95, metalness: 0.0 });
       this.matKioskWall = new THREE.MeshStandardMaterial({ color: 0x3b5875, roughness: 0.55, metalness: 0.35 });
       this.matRustRail = new THREE.MeshStandardMaterial({ color: 0x5c3c2e, roughness: 0.68, metalness: 0.55 });
+
+      // Materiały dla huśtawek, błota, trawy i kałuż
+      this.matSwingFrame = new THREE.MeshStandardMaterial({ color: 0x2e6478, roughness: 0.52, metalness: 0.48 });
+      this.matSwingSeat = new THREE.MeshStandardMaterial({ color: 0x9e3b24, roughness: 0.72, metalness: 0.10 });
+      this.matSwingChain = new THREE.MeshStandardMaterial({ color: 0x8e96a0, roughness: 0.35, metalness: 0.80 });
+      this.matGrassBlade = new THREE.MeshStandardMaterial({
+        color: 0x4f6833, roughness: 0.90, metalness: 0.0, side: THREE.DoubleSide
+      });
+      this.matGrassDry = new THREE.MeshStandardMaterial({
+        color: 0x6f6c3c, roughness: 0.92, metalness: 0.0, side: THREE.DoubleSide
+      });
 
       // Zasoby współdzielone dla aut, kontenerów i worków na śmieci
       this.matCarTire = new THREE.MeshStandardMaterial({ color: 0x17181c, roughness: 0.92, metalness: 0.05 });
@@ -261,12 +405,14 @@
       this._buildRooftopSkybridges();
 
       // 3. DETALE ARCHITEKTONICZNE NA PODWÓRKU (Y = 0.0)
+      this._buildMudAndPuddleAreas();
       this._buildFountain();
       this._buildKioskRuch();
       this._buildGarages();
       this._buildTrafoStation();
       this._buildGarbageShed();
       this._buildSandboxAndTrzepak();
+      this._buildSwings();
       this._buildParkedCars();
       this._buildDumpsterZones();
       this._buildStreetlamps();
@@ -393,6 +539,145 @@
       }
     }
 
+    // =========================================================
+    // OBSZARY BŁOTNISTEJ ZIEMI Z RZADKĄ TRAWĄ I KAŁUŻAMI WODY
+    // =========================================================
+    _buildMudAndPuddleAreas() {
+      const mudTex = this._createMudPatchTexture();
+      const mudMat = new THREE.MeshStandardMaterial({
+        map: mudTex.map,
+        bumpMap: mudTex.bumpMap,
+        bumpScale: 0.08,
+        roughnessMap: mudTex.roughnessMap,
+        roughness: 0.92,
+        metalness: 0.04,
+        transparent: true,
+        depthWrite: false
+      });
+
+      // 6 rozjeżdżonych / wydeptanych stref błotnistych z rzadką trawą
+      const mudZones = [
+        // [x, z, sizeX, sizeZ, rotY, grassCount]
+        [ 24.5,   9.8, 15.0, 16.5,  0.18, 18], // Plac zabaw (wokół piaskownicy i pod huśtawkami)
+        [-24.5,  -2.5, 13.5, 16.0, -0.24, 16], // Pod trzepakiem i w stronę zaparkowanego sedana
+        [-34.0, -34.0, 15.5, 13.5,  0.42, 14], // Rozjeżdżony skwer przy stacji Trafo i Ładzie
+        [-39.0,  24.5, 12.5, 20.0,  0.08, 16], // Błotnisty pas między garażami a kontenerami Zachód
+        [ 33.5, -28.0, 14.5, 17.5, -0.32, 15], // Błotniste pobocze między kioskiem, autami a kontenerami NE
+        [ 21.0,  34.5, 15.5, 13.0,  0.27, 14]  // Wydeptany trawnik za wiatą śmietnikową
+      ];
+
+      const planeGeo = new THREE.PlaneGeometry(1, 1);
+      planeGeo.rotateX(-Math.PI / 2);
+
+      const bladeGeo = new THREE.PlaneGeometry(0.18, 0.28);
+
+      mudZones.forEach(([mx, mz, sx, sz, rot, grassCount], zIdx) => {
+        const patch = new THREE.Mesh(planeGeo, mudMat);
+        patch.position.set(mx, 0.018 + zIdx * 0.001, mz);
+        patch.scale.set(sx, 1, sz);
+        patch.rotation.y = rot;
+        patch.receiveShadow = true;
+        this.group.add(patch);
+
+        // Rzadkie kępki dzikiej trawy / chwastów (niskie, bez koliderów)
+        for (let i = 0; i < grassCount; i++) {
+          const ang = this._hash(zIdx * 50 + i, 1, 71) * Math.PI * 2;
+          const r = 0.20 + Math.sqrt(this._hash(zIdx * 50 + i, 2, 71)) * 0.36;
+          const gx = mx + Math.cos(ang) * sx * r;
+          const gz = mz + Math.sin(ang) * sz * r;
+
+          // Pomijamy wnętrze piaskownicy, żeby trawa nie rosła w piasku
+          if (gx > 20.3 && gx < 27.7 && gz > 0.3 && gz < 7.7) continue;
+
+          const tuft = new THREE.Group();
+          const sc = 0.75 + this._hash(zIdx * 50 + i, 3, 71) * 0.7;
+          tuft.position.set(gx, 0.11 * sc, gz);
+          const gMat = (i % 3 === 0) ? this.matGrassDry : this.matGrassBlade;
+
+          const b1 = new THREE.Mesh(bladeGeo, gMat);
+          b1.rotation.y = ang;
+          const b2 = new THREE.Mesh(bladeGeo, gMat);
+          b2.rotation.y = ang + Math.PI / 3;
+          const b3 = new THREE.Mesh(bladeGeo, gMat);
+          b3.rotation.y = ang + (Math.PI * 2) / 3;
+          tuft.add(b1, b2, b3);
+          tuft.scale.setScalar(sc);
+          this.group.add(tuft);
+        }
+      });
+
+      // Kałuże wody (niska chropowatość -> odbijają pomarańczowe światło sodowe latarń!)
+      const puddles = [
+        // W błotnistych strefach:
+        [ 22.8,  10.4, 2.3, 1.5,  0.3],  // Kałuża tuż przed huśtawkami
+        [ 26.2,  14.2, 1.8, 1.3, -0.5],  // Kałuża za huśtawkami
+        [-23.2,   1.8, 2.6, 1.7,  0.4],  // Duża kałuża przy trzepaku
+        [-27.5,  -7.2, 2.0, 1.4, -0.2],  // Kałuża przy trzepaku NW
+        [-36.0, -31.0, 2.8, 1.8,  0.6],  // Kałuża przy Trafo i Ładzie
+        [-39.5,  21.5, 2.5, 1.6, -0.4],  // Kałuża przy kontenerach Zachód
+        [-38.0,  29.5, 2.2, 1.5,  0.2],  // Kałuża przy blaszakach i latarni
+        [ 34.5, -26.5, 2.7, 1.9,  0.5],  // Kałuża między kioskiem a kontenerami NE
+        [ 32.0, -34.5, 2.1, 1.4, -0.3],  // Kałuża przy kontenerach NE
+        [ 19.5,  33.0, 2.5, 1.7,  0.1],  // Kałuża przy wiacie śmietnikowej
+        // Dodatkowe kałuże na asfalcie w zasięgu centralnych latarń sodowych:
+        [-11.0, -14.2, 2.2, 1.5,  0.7],
+        [ 13.5,  13.8, 2.4, 1.6, -0.6],
+        [-13.8,  10.8, 1.9, 1.3,  0.2]
+      ];
+
+      const puddleMat = new THREE.MeshStandardMaterial({
+        color: 0x1c2c3b,
+        emissive: new THREE.Color(0x16110a),
+        emissiveIntensity: 0.25,
+        roughness: 0.05,
+        metalness: 0.78,
+        transparent: true,
+        opacity: 0.84,
+        depthWrite: false
+      });
+      this.puddleMats.push(puddleMat);
+
+      const mudRimMat = new THREE.MeshStandardMaterial({
+        color: 0x261d15,
+        roughness: 0.45,
+        metalness: 0.12,
+        transparent: true,
+        opacity: 0.72,
+        depthWrite: false
+      });
+
+      puddles.forEach(([px, pz, rx, rz, rot], idx) => {
+        // Nieregularny kształt kałuży (wielokąt o lekko pofalowanym brzegu)
+        const shape = new THREE.Shape();
+        const pts = 14;
+        for (let i = 0; i <= pts; i++) {
+          const a = (i / pts) * Math.PI * 2;
+          const wobble = 0.78 + this._hash(idx * 20 + i, 5, 97) * 0.38;
+          const vx = Math.cos(a) * rx * wobble;
+          const vy = Math.sin(a) * rz * wobble;
+          if (i === 0) shape.moveTo(vx, vy);
+          else shape.lineTo(vx, vy);
+        }
+        const geo = new THREE.ShapeGeometry(shape);
+        geo.rotateX(-Math.PI / 2);
+
+        // Ciemna, mokra obwódka błota wokół kałuży
+        const rim = new THREE.Mesh(geo, mudRimMat);
+        rim.position.set(px, 0.029, pz);
+        rim.scale.set(1.18, 1, 1.18);
+        rim.rotation.y = rot;
+        rim.receiveShadow = true;
+
+        // Lustro wody odbijające sodowe światło
+        const water = new THREE.Mesh(geo, puddleMat);
+        water.position.set(px, 0.036, pz);
+        water.rotation.y = rot;
+        water.receiveShadow = true;
+
+        this.group.add(rim, water);
+      });
+    }
+
     _buildFountain() {
       this._addBox(0, 0.175, 0, 14.0, 0.35, 14.0, this.matConcrete, 4.0);
       this._addBox(0, 0.525, 0, 10.0, 0.35, 10.0, this.matConcrete, 4.0);
@@ -443,7 +728,6 @@
       this._addBox(28.0, 2.55, 26.0, 8.2, 0.22, 6.6, this.matCorrugated, 3.5);
       this._addBox(24.1, 1.25, 26.0, 0.4, 2.5, 6.2, this.matConcrete, 3.0);
       this._addBox(31.9, 1.25, 26.0, 0.4, 2.5, 6.2, this.matConcrete, 3.0);
-      // Kontenery z otwartymi klapami i workami również wewnątrz wiaty śmietnikowej
       this._addDumpster(25.7, 25.0, Math.PI / 2 + 0.08, 0x3b6e47, 1.25);
       this._addDumpster(30.3, 27.1, -Math.PI / 2 - 0.12, 0x4b545e, 1.65);
       this._addTrashBag(25.9, 26.2, 0.95, 0, 0.5);
@@ -474,17 +758,112 @@
     }
 
     // =========================================================
-    // NIECHLUJNIE ZAPARKOWANE SAMOCHODY PRL / LAT 90. (7 SZT.)
+    // DWIE HUŚTAWKI OBOK SIEBIE PRZY PIASKOWNICY (X = 23.5, Z = 12.6)
+    // =========================================================
+    _buildSwings() {
+      const cx = 23.5, cz = 12.6;
+      const topH = 2.65;
+      const halfSpan = 2.45; // Całkowita szerokość 4.9 m (dwa stanowiska obok siebie)
+      const legSpread = 0.85;
+      const legLen = Math.hypot(topH, legSpread);
+      const legTilt = Math.atan2(legSpread, topH);
+
+      const setGroup = new THREE.Group();
+      setGroup.position.set(cx, 0, cz);
+
+      // Górna belka poprzeczna
+      const topBarGeo = new THREE.CylinderGeometry(0.055, 0.055, halfSpan * 2 + 0.35, 10);
+      topBarGeo.rotateZ(Math.PI / 2);
+      const topBar = new THREE.Mesh(topBarGeo, this.matSwingFrame);
+      topBar.position.set(0, topH, 0);
+      topBar.castShadow = true;
+      setGroup.add(topBar);
+
+      // Trzy podpory w kształcie litery A (lewa, środkowa rozdzielająca 2 huśtawki, prawa)
+      const legGeo = new THREE.CylinderGeometry(0.048, 0.048, legLen, 8);
+      const braceGeo = new THREE.CylinderGeometry(0.032, 0.032, legSpread * 1.15, 6);
+      braceGeo.rotateX(Math.PI / 2);
+
+      for (const lx of [-halfSpan, 0, halfSpan]) {
+        const legF = new THREE.Mesh(legGeo, this.matSwingFrame);
+        legF.position.set(lx, topH / 2, legSpread / 2);
+        legF.rotation.x = -legTilt;
+        legF.castShadow = true;
+
+        const legB = new THREE.Mesh(legGeo, this.matSwingFrame);
+        legB.position.set(lx, topH / 2, -legSpread / 2);
+        legB.rotation.x = legTilt;
+        legB.castShadow = true;
+
+        const brace = new THREE.Mesh(braceGeo, this.matRustRail);
+        brace.position.set(lx, topH * 0.42, 0);
+        setGroup.add(legF, legB, brace);
+      }
+
+      // Dwa podwieszone siedziska obok siebie (delikatnie kołyszące się na wietrze)
+      const rodGeo = new THREE.CylinderGeometry(0.016, 0.016, 1.98, 6);
+      const seatGeo = new THREE.BoxGeometry(0.62, 0.06, 0.30);
+      const backGeo = new THREE.BoxGeometry(0.62, 0.22, 0.04);
+
+      const swingSpecs = [
+        { sx: -halfSpan / 2, phase: 0.0, amp: 0.11 },
+        { sx:  halfSpan / 2, phase: 1.9, amp: 0.16 }
+      ];
+
+      for (const sw of swingSpecs) {
+        const pivot = new THREE.Group();
+        pivot.position.set(sw.sx, topH, 0);
+
+        const rodL = new THREE.Mesh(rodGeo, this.matSwingChain);
+        rodL.position.set(-0.27, -0.99, 0);
+        const rodR = new THREE.Mesh(rodGeo, this.matSwingChain);
+        rodR.position.set(0.27, -0.99, 0);
+
+        const seat = new THREE.Mesh(seatGeo, this.matSwingSeat);
+        seat.position.set(0, -1.98, 0);
+        seat.castShadow = true;
+
+        const backrest = new THREE.Mesh(backGeo, this.matSwingSeat);
+        backrest.position.set(0, -1.86, -0.14);
+
+        pivot.add(rodL, rodR, seat, backrest);
+        setGroup.add(pivot);
+        this.swingPivots.push({ pivot, phase: sw.phase, amp: sw.amp });
+      }
+
+      this.group.add(setGroup);
+
+      // Kolider tylko dla skrajnych słupków stelaża (można strzelać między huśtawkami)
+      for (const lx of [-halfSpan, halfSpan]) {
+        this.colliders.push({
+          minX: cx + lx - 0.18, maxX: cx + lx + 0.18,
+          minY: 0, maxY: topH,
+          minZ: cz - 0.45, maxZ: cz + 0.45,
+          isRamp: false
+        });
+      }
+    }
+
+    // =========================================================
+    // NIECHLUJNIE ZAPARKOWANE SAMOCHODY PRL / LAT 90. (13 SZT.)
     // =========================================================
     _buildParkedCars() {
       const carSpecs = [
+        // 7 pierwotnych
         [-14.5, -43.0,  0.26, 0xc49a35, 'sedan',   0.04], // Żółty Fiat 125p krzywo pod Blokiem A
         [ 33.0, -10.5, -1.28, 0xa13329, 'maluch',  0.00], // Czerwony Maluch w poprzek przy piaskownicy
         [-19.5,  31.0,  0.42, 0x4b7496, 'polonez', 0.00], // Niebieski Polonez niechlujnie przed garażami
         [ 12.5,  43.5, -0.34, 0xc7be9e, 'maluch', -0.04], // Kremowy Maluch krzywo pod Blokiem B
         [-43.5, -30.5,  1.32, 0x5c7350, 'sedan',   0.00], // Oliwkowa Łada po skosie między Blokiem C a Trafo
         [ 42.5, -20.5,  1.88, 0x7a343b, 'polonez', 0.03], // Bordowy Polonez przy kiosku RUCH
-        [ -9.5,  18.5, -0.58, 0xb8862e, 'maluch',  0.00]  // Musztardowy Maluch porzucony krzywo na placu
+        [ -9.5,  18.5, -0.58, 0xb8862e, 'maluch',  0.00], // Musztardowy Maluch porzucony krzywo na placu
+        // 6 nowych aut
+        [-24.5, -44.0, -0.19, 0x6f9e8c, 'maluch',  0.03], // Miętowy Maluch pod Blokiem A obok Fiata
+        [ 16.5, -39.0,  0.38, 0xb8b4a8, 'sedan',   0.00], // Przyrdzewiały biały sedan na NE pod Blokiem A
+        [  4.5,  44.5,  0.18, 0x2f5941, 'polonez', 0.00], // Ciemnozielony Polonez pod Blokiem B
+        [ 43.0,  31.5, -1.42, 0xa89678, 'sedan',  -0.03], // Beżowy sedan przy wiacie i Bloku D
+        [-43.5, -14.5,  1.72, 0xc96228, 'maluch',  0.00], // Pomarańczowy Maluch wzdłuż Bloku C
+        [-24.0,  11.5, -0.45, 0x5d6775, 'sedan',   0.04]  // Szary sedan krzywo między trzepakiem a garażami
       ];
       for (const [cx, cz, rotY, colorHex, style, tiltZ] of carSpecs) {
         this._addParkedCar(cx, cz, rotY, colorHex, style, tiltZ);
@@ -588,7 +967,6 @@
     // 2 MIEJSCA Z KONTENERAMI NA ŚMIECI, OTWARTYMI KLAPAMI I WORKAMI POD SPODEM
     // =========================================================
     _buildDumpsterZones() {
-      // MIEJSCE 1: Północny-Wschód przy Bloku A/D (X=35, Z=-39)
       this._addVisualBox(35.0, 0.04, -39.0, 8.6, 0.08, 4.4, this.matConcrete, 3.0);
       this._addDumpster(32.2, -39.6,  0.08, 0x356940, 1.35);
       this._addDumpster(35.0, -39.7, -0.06, 0x2c5c8a, 2.05);
@@ -602,7 +980,6 @@
       ];
       bagsZone1.forEach(([bx, bz, sc, mi], idx) => this._addTrashBag(bx, bz, sc, mi, idx * 1.1));
 
-      // MIEJSCE 2: Zachód między Blokiem C a garażami (X=-44.5, Z=17)
       this._addVisualBox(-44.5, 0.04, 17.0, 4.4, 0.08, 8.6, this.matConcrete, 3.0);
       this._addDumpster(-45.1, 14.2, Math.PI / 2 - 0.10, 0x4c545c, 1.85);
       this._addDumpster(-45.2, 17.0, Math.PI / 2 + 0.07, 0x356940, 1.25);
@@ -661,7 +1038,6 @@
       const hR = new THREE.Mesh(handleGeo, this.matMetal); hR.position.set(W / 2 + 0.08, baseY + H * 0.72, 0);
       bin.add(rimF, rimB, hL, hR);
 
-      // Sterta śmieci i kartonów wewnątrz otwartego kontenera
       const insideOffsets = [
         [-0.45, 0.94, 0.08, 0], [0.05, 1.02, -0.05, 1],
         [0.48, 0.92, 0.10, 2], [-0.15, 0.88, 0.22, 3], [0.30, 0.98, -0.18, 4]
@@ -678,7 +1054,6 @@
       boxScrap.rotation.set(0.35, 0.5, -0.25);
       bin.add(boxScrap);
 
-      // Otwarta klapa na zawiasach
       const lidPivot = new THREE.Group();
       lidPivot.position.set(0, baseY + H + 0.02, -D / 2);
       lidPivot.rotation.x = -lidOpenAngle;
@@ -725,38 +1100,118 @@
       this.group.add(bagGroup);
     }
 
+    // =========================================================
+    // 12 LATARNI SODOWYCH („ŁYŻKI”) Z MOCNYM POMARAŃCZOWYM ŚWIATŁEM,
+    // WOLUMETRYCZNYM STOŻKIEM MGŁY, HALO ŻARÓWKI I PLAMĄ ŚWIATŁA NA ZIEMI
+    // =========================================================
     _buildStreetlamps() {
       const lamps = [
-        { x: -17, z: -17, withLight: true }, { x: 17, z: -17, withLight: true },
-        { x: -17, z: 17, withLight: true },  { x: 17, z: 17, withLight: true },
-        { x: -42, z: -20, withLight: false }, { x: 42, z: 20, withLight: false },
-        { x: 20, z: -42, withLight: false },  { x: -20, z: 42, withLight: false }
+        // 4 wewnętrzne wokół centralnej fontanny i ścieżek (prawdziwe PointLight)
+        { x: -12.2, z: -12.2, withLight: true },
+        { x:  12.2, z: -12.2, withLight: true },
+        { x: -12.2, z:  12.2, withLight: true },
+        { x:  12.2, z:  12.2, withLight: true },
+        // 4 strefowe (przy Trafo/autach, placu zabaw/huśtawkach, kontenerach NE i garażach)
+        { x: -38.0, z: -21.0, withLight: true },
+        { x:  38.0, z:  18.5, withLight: true },
+        { x:  22.0, z: -43.5, withLight: true },
+        { x: -21.5, z:  43.5, withLight: true },
+        // 4 dodatkowe dopełniające (ze stożkiem mgły, halo i ciepłą plamą na asfalcie)
+        { x: -38.5, z:  31.0, withLight: false },
+        { x:  38.5, z: -29.5, withLight: false },
+        { x:  -9.5, z: -33.5, withLight: false },
+        { x:   9.5, z:  33.5, withLight: false }
       ];
-      const poleGeo = new THREE.CylinderGeometry(0.11, 0.18, 7.4, 8);
+
+      const poleGeo = new THREE.CylinderGeometry(0.11, 0.18, 7.2, 8);
       const armGeo = new THREE.BoxGeometry(1.4, 0.12, 0.14);
-      const hoodGeo = new THREE.BoxGeometry(0.65, 0.18, 0.36);
-      const bulbGeo = new THREE.BoxGeometry(0.52, 0.08, 0.26);
+      const hoodGeo = new THREE.BoxGeometry(0.70, 0.18, 0.38);
+      const bulbGeo = new THREE.BoxGeometry(0.56, 0.10, 0.28);
+
+      const coneTex = this._createLampConeTexture();
+      const glowTex = this._createSodiumGlowTexture();
+
+      // Stożek wolumetryczny miękkiej sodowej mgły pod każdą oprawą
+      const coneGeo = new THREE.ConeGeometry(4.4, 7.0, 14, 1, true);
+      const coneMat = new THREE.MeshBasicMaterial({
+        map: coneTex,
+        color: 0xff8424,
+        transparent: true,
+        opacity: 0.34,
+        blending: THREE.AdditiveBlending,
+        side: THREE.DoubleSide,
+        depthWrite: false
+      });
+
+      // Plama pomarańczowego światła bezpośrednio na asfalcie / błocie pod latarnią
+      const poolGeo = new THREE.PlaneGeometry(11.5, 11.5);
+      poolGeo.rotateX(-Math.PI / 2);
+      const poolMatLight = new THREE.MeshBasicMaterial({
+        map: glowTex,
+        color: 0xff7b18,
+        transparent: true,
+        opacity: 0.28,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false
+      });
+      const poolMatFill = new THREE.MeshBasicMaterial({
+        map: glowTex,
+        color: 0xff7b18,
+        transparent: true,
+        opacity: 0.38,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false
+      });
+
+      const haloMat = new THREE.SpriteMaterial({
+        map: glowTex,
+        color: 0xff9838,
+        transparent: true,
+        opacity: 0.92,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false
+      });
 
       for (const l of lamps) {
         const pole = new THREE.Mesh(poleGeo, this.matConcrete);
-        pole.position.set(l.x, 3.7, l.z);
+        pole.position.set(l.x, 3.6, l.z);
         pole.castShadow = true;
         this.group.add(pole);
 
         const dirX = l.x > 0 ? -1 : 1;
+        const bx = l.x + dirX * 1.25;
+        const bz = l.z;
+
         const arm = new THREE.Mesh(armGeo, this.matMetal);
-        arm.position.set(l.x + dirX * 0.65, 7.35, l.z);
+        arm.position.set(l.x + dirX * 0.65, 7.15, bz);
         const hood = new THREE.Mesh(hoodGeo, this.matMetal);
-        hood.position.set(l.x + dirX * 1.25, 7.38, l.z);
+        hood.position.set(bx, 7.18, bz);
         const bulb = new THREE.Mesh(bulbGeo, this.matSodiumBulb);
-        bulb.position.set(l.x + dirX * 1.25, 7.26, l.z);
+        bulb.position.set(bx, 7.05, bz);
         this.group.add(arm, hood, bulb);
 
+        // Żarzące się pomarańczowe halo wokół oprawy (mocno łapie Bloom)
+        const halo = new THREE.Sprite(haloMat);
+        halo.position.set(bx, 6.95, bz);
+        halo.scale.set(2.8, 2.8, 1);
+        this.group.add(halo);
+
+        // Wolumetryczny stożek sodowego światła w wieczornym powietrzu
+        const cone = new THREE.Mesh(coneGeo, coneMat);
+        cone.position.set(bx, 3.55, bz);
+        this.group.add(cone);
+
+        // Ciepła plama światła na podłożu pod latarnią
+        const pool = new THREE.Mesh(poolGeo, l.withLight ? poolMatLight : poolMatFill);
+        pool.position.set(bx, 0.044, bz);
+        this.group.add(pool);
+
         if (l.withLight) {
-          const light = new THREE.PointLight(0xff9c38, 1.35, 34);
-          light.position.set(l.x + dirX * 1.25, 6.8, l.z);
+          // Głęboki sodowy bursztyn (0xff7a14), moc 3.2 i lekko obniżony punkt (y=6.2), żeby mocno oświetlał auta i asfalt
+          const light = new THREE.PointLight(0xff7a14, 3.2, 30);
+          light.position.set(bx, 6.2, bz);
           this.group.add(light);
-          this.neonLights.push({ light, baseIntensity: 1.35, phase: Math.random() * 10 });
+          this.neonLights.push({ light, baseIntensity: 3.2, phase: Math.random() * 10 });
         }
       }
     }
@@ -1080,6 +1535,15 @@
       ctx.fillStyle = '#181c22';
       ctx.fillRect(0, 0, w, w);
 
+      // Obszary błotnisto-trawiaste
+      ctx.fillStyle = 'rgba(72, 64, 44, 0.55)';
+      ctx.fillRect((half + 17) * scale, (half + 2) * scale, 15 * scale, 16 * scale);
+      ctx.fillRect((half - 31) * scale, (half - 10) * scale, 13 * scale, 16 * scale);
+      ctx.fillRect((half - 42) * scale, (half - 41) * scale, 15 * scale, 13 * scale);
+      ctx.fillRect((half - 45) * scale, (half + 15) * scale, 12 * scale, 20 * scale);
+      ctx.fillRect((half + 26) * scale, (half - 37) * scale, 15 * scale, 17 * scale);
+      ctx.fillRect((half + 13) * scale, (half + 28) * scale, 15 * scale, 13 * scale);
+
       ctx.fillStyle = '#4c545e';
       ctx.fillRect((half - 36) * scale, (half - 78) * scale, 72 * scale, 24 * scale);
       ctx.fillRect((half - 36) * scale, (half + 54) * scale, 72 * scale, 24 * scale);
@@ -1115,15 +1579,19 @@
       ctx.fillStyle = '#7b828c';
       ctx.fillRect((half - 7) * scale, (half - 7) * scale, 14 * scale, 14 * scale);
 
-      // 2 wyspy kontenerów na śmieci
       ctx.fillStyle = '#3c804c';
       ctx.fillRect((half + 30.7) * scale, (half - 41.2) * scale, 8.6 * scale, 4.4 * scale);
       ctx.fillRect((half - 46.7) * scale, (half + 12.7) * scale, 4.4 * scale, 8.6 * scale);
     }
 
     update(dt, time) {
+      // Subtelne migotanie lamp sodowych
       for (const n of this.neonLights) {
-        n.light.intensity = n.baseIntensity + Math.sin(time * 5.5 + n.phase) * 0.08;
+        n.light.intensity = n.baseIntensity + Math.sin(time * 5.2 + n.phase) * 0.14;
+      }
+      // Delikatne bujanie dwóch huśtawek na wieczornym wietrze
+      for (const sw of this.swingPivots) {
+        sw.pivot.rotation.x = Math.sin(time * 1.35 + sw.phase) * sw.amp;
       }
       for (const tp of this.teleporters) {
         tp.portal.rotation.z = time * 2.2;
