@@ -183,6 +183,298 @@
       } catch (e) {}
     }
 
+    // =========================================================
+    // KOLIZJE PRZECIWNIKÓW Z PRZESZKODAMI I OMIJANIE PRZESZKÓD
+    // =========================================================
+    _snapshotEnemyPositions() {
+      const snap = new Map();
+      if (!this.enemies || !this.enemies.enemies) return snap;
+      for (const e of this.enemies.enemies) {
+        if (e && e.alive && e.basePos) {
+          snap.set(e, {
+            x: e.basePos.x,
+            y: e.basePos.y,
+            z: e.basePos.z,
+            yOff: e.pos ? (e.pos.y - e.basePos.y) : 1.0
+          });
+        }
+      }
+      return snap;
+    }
+
+    _isEnemySpotBlocked(px, py, pz, r, colliders) {
+      const stepH = 0.55;
+      const enemyH = 1.75;
+      for (let i = 0; i < colliders.length; i++) {
+        const c = colliders[i];
+        if (c.isRamp) continue;
+        if (px + r > c.minX && px - r < c.maxX && pz + r > c.minZ && pz - r < c.maxZ) {
+          if (py + stepH < c.maxY && py + enemyH > c.minY + 0.05) {
+            return true;
+          }
+        }
+      }
+      return false;
+    }
+
+    _resolveSingleEnemyAgainstColliders(pos, r, colliders) {
+      const stepH = 0.55;
+      const enemyH = 1.75;
+      let hit = false;
+      let hitNX = 0;
+      let hitNZ = 0;
+
+      for (let iter = 0; iter < 3; iter++) {
+        let iterHit = false;
+        for (let i = 0; i < colliders.length; i++) {
+          const c = colliders[i];
+          if (pos.x + r <= c.minX || pos.x - r >= c.maxX || pos.z + r <= c.minZ || pos.z - r >= c.maxZ) {
+            continue;
+          }
+
+          // Obsługa ramp (schody w klatkach, najazd warsztatowy, rampy Twierdzy i Kosmosu)
+          if (c.isRamp) {
+            let t = 0;
+            if (c.rampAxis === 'x') {
+              t = THREE.MathUtils.clamp((pos.x - c.minX) / Math.max(0.001, c.maxX - c.minX), 0, 1);
+            } else {
+              t = THREE.MathUtils.clamp((pos.z - c.minZ) / Math.max(0.001, c.maxZ - c.minZ), 0, 1);
+            }
+            const rampY = c.rampDir > 0
+              ? c.minY + t * (c.maxY - c.minY)
+              : c.maxY - t * (c.maxY - c.minY);
+
+            if (c.openUnderneath && pos.y + enemyH <= rampY - 0.15) {
+              continue;
+            }
+            if (pos.y >= rampY - 0.95 && pos.y <= rampY + 0.55) {
+              if (rampY > pos.y) pos.y = rampY;
+              continue;
+            }
+            if (c.openUnderneath) {
+              continue;
+            }
+            if (pos.y + stepH >= rampY) {
+              continue;
+            }
+          }
+
+          // Brak kolizji pionowej (podłoga poniżej stóp lub strop nad głową)
+          if (pos.y + enemyH <= c.minY + 0.05) continue;
+          if (pos.y >= c.maxY - 0.02) continue;
+
+          // Płynne wchodzenie na niskie stopnie (np. schody fontanny 0.35 m, krawężnik piaskownicy)
+          if (c.maxY - pos.y <= stepH && c.maxY > pos.y) {
+            pos.y = c.maxY;
+            continue;
+          }
+
+          // Wypchnięcie poziome wzdłuż najkrótszej osi penetracji (ściany, auta, kontenery, kioski, drzewa)
+          const penL = (pos.x + r) - c.minX;
+          const penR = c.maxX - (pos.x - r);
+          const penF = (pos.z + r) - c.minZ;
+          const penB = c.maxZ - (pos.z - r);
+          const minXPen = Math.min(penL, penR);
+          const minZPen = Math.min(penF, penB);
+
+          if (minXPen < minZPen) {
+            if (penL < penR) {
+              pos.x = c.minX - r;
+              hitNX -= 1;
+            } else {
+              pos.x = c.maxX + r;
+              hitNX += 1;
+            }
+          } else {
+            if (penF < penB) {
+              pos.z = c.minZ - r;
+              hitNZ -= 1;
+            } else {
+              pos.z = c.maxZ + r;
+              hitNZ += 1;
+            }
+          }
+          hit = true;
+          iterHit = true;
+        }
+        if (!iterHit) break;
+      }
+
+      return { hit, hitNX, hitNZ };
+    }
+
+    _resolveEnemyCollisions(dt, prevSnap) {
+      if (!this.map || !this.map.colliders || !this.enemies || !this.enemies.enemies) return;
+      const colliders = this.map.colliders;
+      const list = this.enemies.enemies;
+      const halfBound = ((this.map.mapSize || 160) * 0.5) - 1.2;
+
+      // 1. Rozwiązywanie kolizji każdego wroga z przeszkodami (z podkrokami przeciw przenikaniu cienkich ścian)
+      for (let i = 0; i < list.length; i++) {
+        const e = list[i];
+        if (!e || !e.alive || !e.basePos) continue;
+
+        const r = Math.max(0.45, Math.min(1.05, (e.radius || 0.65) * 0.85));
+        const prev = prevSnap.get(e);
+        const yOff = prev ? prev.yOff : (e.pos ? (e.pos.y - e.basePos.y) : 1.0);
+
+        const targetX = e.basePos.x;
+        const targetZ = e.basePos.z;
+        const startX = prev ? prev.x : targetX;
+        const startZ = prev ? prev.z : targetZ;
+        const moveX = targetX - startX;
+        const moveZ = targetZ - startZ;
+        const moveLen = Math.hypot(moveX, moveZ);
+
+        // Podkroki zapobiegają przeskoczeniu przez cienkie ściany (np. wiatę, płot boiska, auto)
+        const steps = moveLen > 0.25 ? Math.min(4, Math.ceil(moveLen / 0.25)) : 1;
+        let hitAny = false;
+        let sumNX = 0;
+        let sumNZ = 0;
+
+        if (steps > 1) {
+          e.basePos.x = startX;
+          e.basePos.z = startZ;
+          for (let s = 0; s < steps; s++) {
+            e.basePos.x += moveX / steps;
+            e.basePos.z += moveZ / steps;
+            const res = this._resolveSingleEnemyAgainstColliders(e.basePos, r, colliders);
+            if (res.hit) {
+              hitAny = true;
+              sumNX += res.hitNX;
+              sumNZ += res.hitNZ;
+            }
+          }
+        } else {
+          const res = this._resolveSingleEnemyAgainstColliders(e.basePos, r, colliders);
+          hitAny = res.hit;
+          sumNX = res.hitNX;
+          sumNZ = res.hitNZ;
+        }
+
+        // Wyzeruj składową prędkości wbijającą się w przeszkodę
+        if (hitAny && e.vel) {
+          if (sumNX !== 0 && e.vel.x * sumNX < 0) e.vel.x = 0;
+          if (sumNZ !== 0 && e.vel.z * sumNZ < 0) e.vel.z = 0;
+        }
+
+        // 2. Inteligentne omijanie przeszkód (ześlizg wzdłuż aut, ścian i kontenerów)
+        if (hitAny && moveLen > 0.004) {
+          const nLen = Math.hypot(sumNX, sumNZ);
+          if (nLen > 0.001) {
+            const nx = sumNX / nLen;
+            const nz = sumNZ / nLen;
+            const tx1 = -nz, tz1 = nx;
+            const tx2 = nz, tz2 = -nx;
+
+            if (!e._avoidTimer || e._avoidTimer <= 0) {
+              // Sonduj lewą i prawą stronę przeszkody (1.8 m oraz 3.4 m), żeby wybrać wolną drogę
+              const clear1A = !this._isEnemySpotBlocked(e.basePos.x + tx1 * 1.8, e.basePos.y, e.basePos.z + tz1 * 1.8, r, colliders);
+              const clear1B = !this._isEnemySpotBlocked(e.basePos.x + tx1 * 3.4, e.basePos.y, e.basePos.z + tz1 * 3.4, r, colliders);
+              const clear2A = !this._isEnemySpotBlocked(e.basePos.x + tx2 * 1.8, e.basePos.y, e.basePos.z + tz2 * 1.8, r, colliders);
+              const clear2B = !this._isEnemySpotBlocked(e.basePos.x + tx2 * 3.4, e.basePos.y, e.basePos.z + tz2 * 3.4, r, colliders);
+
+              const toPX = this.player.pos.x - e.basePos.x;
+              const toPZ = this.player.pos.z - e.basePos.z;
+              const toPLen = Math.hypot(toPX, toPZ) || 1;
+              const align1 = (tx1 * toPX + tz1 * toPZ) / toPLen;
+              const align2 = (tx2 * toPX + tz2 * toPZ) / toPLen;
+
+              const score1 = align1 * 2.0 + (clear1A ? 3.5 : -4.0) + (clear1B ? 2.0 : -1.5);
+              const score2 = align2 * 2.0 + (clear2A ? 3.5 : -4.0) + (clear2B ? 2.0 : -1.5);
+
+              if (score1 >= score2) {
+                e._avoidTX = tx1; e._avoidTZ = tz1;
+              } else {
+                e._avoidTX = tx2; e._avoidTZ = tz2;
+              }
+            } else {
+              // Jeśli w czasie omijania wpadł w narożnik ściany w kierunku ślizgu — odwróć kierunek omijania
+              const dotSlide = (e._avoidTX || 0) * nx + (e._avoidTZ || 0) * nz;
+              if (dotSlide < -0.55) {
+                e._avoidTX = -(e._avoidTX || tx1);
+                e._avoidTZ = -(e._avoidTZ || tz1);
+              }
+            }
+            e._avoidTimer = 0.65;
+          }
+        }
+
+        if (e._avoidTimer > 0 && moveLen > 0.004) {
+          const toPX = this.player.pos.x - e.basePos.x;
+          const toPZ = this.player.pos.z - e.basePos.z;
+          const toPLen = Math.hypot(toPX, toPZ) || 1;
+          const directBlocked = this._isEnemySpotBlocked(
+            e.basePos.x + (toPX / toPLen) * 1.4,
+            e.basePos.y,
+            e.basePos.z + (toPZ / toPLen) * 1.4,
+            r,
+            colliders
+          );
+
+          // Gdy przed wrogiem droga do gracza jest już wolna, szybciej kończymy omijanie
+          e._avoidTimer = Math.max(0, e._avoidTimer - dt * (directBlocked ? 0.85 : 2.2));
+          const slideStep = Math.max(moveLen * 0.85, 3.6 * dt);
+          e.basePos.x += (e._avoidTX || 0) * slideStep;
+          e.basePos.z += (e._avoidTZ || 0) * slideStep;
+          this._resolveSingleEnemyAgainstColliders(e.basePos, r, colliders);
+        }
+
+        // Ograniczenie do zewnętrznych murów mapy (dla map z murami — Twierdza i Osiedle Beton)
+        if (this.currentMapId !== 'kosmos') {
+          e.basePos.x = THREE.MathUtils.clamp(e.basePos.x, -halfBound, halfBound);
+          e.basePos.z = THREE.MathUtils.clamp(e.basePos.z, -halfBound, halfBound);
+        }
+
+        e._cachedYOff = yOff;
+      }
+
+      // 3. Miękka separacja między samymi przeciwnikami (żeby się nie zlewały w jeden punkt)
+      for (let i = 0; i < list.length; i++) {
+        const a = list[i];
+        if (!a || !a.alive || !a.basePos) continue;
+        const rA = Math.max(0.45, Math.min(1.05, (a.radius || 0.65) * 0.85));
+        for (let j = i + 1; j < list.length; j++) {
+          const b = list[j];
+          if (!b || !b.alive || !b.basePos) continue;
+          if (Math.abs(a.basePos.y - b.basePos.y) > 1.6) continue;
+          const rB = Math.max(0.45, Math.min(1.05, (b.radius || 0.65) * 0.85));
+          const minDist = rA + rB;
+          const dx = b.basePos.x - a.basePos.x;
+          const dz = b.basePos.z - a.basePos.z;
+          const distSq = dx * dx + dz * dz;
+          if (distSq > 0.0001 && distSq < minDist * minDist) {
+            const dist = Math.sqrt(distSq);
+            const push = (minDist - dist) * 0.35;
+            const nx = dx / dist;
+            const nz = dz / dist;
+            a.basePos.x -= nx * push;
+            a.basePos.z -= nz * push;
+            b.basePos.x += nx * push;
+            b.basePos.z += nz * push;
+          }
+        }
+      }
+
+      // 4. Finalna korekta ścian po separacji oraz synchronizacja hitboxa (pos) i modelu 3D (mesh)
+      for (let i = 0; i < list.length; i++) {
+        const e = list[i];
+        if (!e || !e.alive || !e.basePos) continue;
+        const r = Math.max(0.45, Math.min(1.05, (e.radius || 0.65) * 0.85));
+        this._resolveSingleEnemyAgainstColliders(e.basePos, r, colliders);
+
+        const yOff = typeof e._cachedYOff === 'number' ? e._cachedYOff : 1.0;
+        if (e.pos) {
+          e.pos.x = e.basePos.x;
+          e.pos.y = e.basePos.y + yOff;
+          e.pos.z = e.basePos.z;
+        }
+        if (e.mesh) {
+          e.mesh.position.copy(e.basePos);
+        }
+      }
+    }
+
     _loadScript(url) {
       return new Promise((resolve, reject) => {
         const s = document.createElement('script');
@@ -408,10 +700,10 @@
         this.baseHemiIntensity = 1.25;
         this.baseDirIntensity = 0.95;
       } else if (cfg.skyType === 'blokowisko') {
-        this.hemiLight.color.setHex(0xc4d6eb);
-        this.hemiLight.groundColor.setHex(0x363b42);
-        this.baseHemiIntensity = 1.05;
-        this.baseDirIntensity = 0.85;
+        this.hemiLight.color.setHex(0x88a4cc);
+        this.hemiLight.groundColor.setHex(0x232830);
+        this.baseHemiIntensity = 0.68;
+        this.baseDirIntensity = 0.50;
       } else {
         this.hemiLight.color.setHex(0xffcca3);
         this.hemiLight.groundColor.setHex(0x3d2116);
@@ -1093,6 +1385,7 @@
         );
 
         if (this.mode === 'solo') {
+          const enemyPrev = this._snapshotEnemyPositions();
           this.enemies.update(
             dt,
             this.player.pos,
@@ -1108,6 +1401,7 @@
               }
             }
           );
+          this._resolveEnemyCollisions(dt, enemyPrev);
         } else if (this.mode === 'turniej') {
           this.remotePlayers.forEach((rp) => rp.update(dt));
           this.netSyncTimer -= dt;
