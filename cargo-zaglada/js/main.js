@@ -9,7 +9,10 @@
       this.renderer.shadowMap.enabled = true;
       this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
       this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-      this.renderer.toneMappingExposure = 1.15;
+      this.renderer.toneMappingExposure = 1.0;
+
+      const savedBright = parseFloat(localStorage.getItem('cargo_brightness'));
+      this.brightness = Number.isFinite(savedBright) ? savedBright : 0.90;
 
       this.scene = new THREE.Scene();
       this.scene.fog = new THREE.FogExp2(0x1f0d09, 0.014);
@@ -21,18 +24,18 @@
       this.hemiLight = new THREE.HemisphereLight(0xffcca3, 0x3d2116, 0.95);
       this.scene.add(this.hemiLight);
 
-      const dirLight = new THREE.DirectionalLight(0xffcf9e, 0.9);
-      dirLight.position.set(38, 60, 28);
-      dirLight.castShadow = true;
-      dirLight.shadow.mapSize.set(1024, 1024);
-      dirLight.shadow.camera.near = 5;
-      dirLight.shadow.camera.far = 180;
+      this.dirLight = new THREE.DirectionalLight(0xffcf9e, 0.90);
+      this.dirLight.position.set(38, 60, 28);
+      this.dirLight.castShadow = true;
+      this.dirLight.shadow.mapSize.set(1024, 1024);
+      this.dirLight.shadow.camera.near = 5;
+      this.dirLight.shadow.camera.far = 180;
       const d = 75;
-      dirLight.shadow.camera.left = -d;
-      dirLight.shadow.camera.right = d;
-      dirLight.shadow.camera.top = d;
-      dirLight.shadow.camera.bottom = -d;
-      this.scene.add(dirLight);
+      this.dirLight.shadow.camera.left = -d;
+      this.dirLight.shadow.camera.right = d;
+      this.dirLight.shadow.camera.top = d;
+      this.dirLight.shadow.camera.bottom = -d;
+      this.scene.add(this.dirLight);
 
       // Post-processing HDR (UnrealBloomPass)
       this.composer = null;
@@ -40,7 +43,7 @@
       this.bloomEnabled = true;
       this._initPostProcessing();
 
-      // Atmosfera (żar nad lawą / pył kosmiczny)
+      // Atmosfera (żar nad lawą / pył kosmiczny / wieczorna mgiełka na blokowisku)
       this.atmosphere = null;
       this.atmoSprite = this._createGlowSprite();
 
@@ -130,6 +133,26 @@
       requestAnimationFrame((t) => this._loop(t));
     }
 
+    setBrightness(val) {
+      const parsed = parseFloat(val);
+      if (!Number.isFinite(parsed)) return;
+      this.brightness = THREE.MathUtils.clamp(parsed, 0.35, 1.60);
+      if (this.canvas) {
+        this.canvas.style.filter = `brightness(${this.brightness})`;
+      }
+      const label = document.getElementById('brightness-val');
+      if (label) {
+        label.textContent = Math.round(this.brightness * 100) + '%';
+      }
+      const slider = document.getElementById('input-brightness');
+      if (slider && slider.value !== this.brightness.toFixed(2)) {
+        slider.value = this.brightness.toFixed(2);
+      }
+      try {
+        localStorage.setItem('cargo_brightness', this.brightness.toFixed(2));
+      } catch (e) {}
+    }
+
     _loadScript(url) {
       return new Promise((resolve, reject) => {
         const s = document.createElement('script');
@@ -166,9 +189,9 @@
 
           const bloomPass = new THREE.UnrealBloomPass(
             new THREE.Vector2(window.innerWidth, window.innerHeight),
-            0.55, // Siła poświaty HDR
-            0.48, // Promień rozproszenia
-            0.84  // Próg jasności (świeci tylko lawa, plazma, neony i ogień)
+            0.55,
+            0.48,
+            0.84
           );
           composer.addPass(bloomPass);
 
@@ -206,32 +229,37 @@
         this.atmosphere = null;
       }
 
-      const isSpace = skyType === 'space' || skyType === 'blokowisko';
-      const count = isSpace ? 460 : 400;
+      const isDrift = skyType === 'space' || skyType === 'blokowisko';
+      const isBlok = skyType === 'blokowisko';
+      const count = isBlok ? 320 : (isDrift ? 460 : 400);
       const positions = new Float32Array(count * 3);
       const colors = new Float32Array(count * 3);
-      const meta = new Float32Array(count * 4); // vx, vy, vz, phase
+      const meta = new Float32Array(count * 4);
 
       const col = new THREE.Color();
 
       for (let i = 0; i < count; i++) {
-        if (isSpace) {
-          // Dryfujący pył kosmiczny i drobiny energii wokół platform orbitalnych
+        if (isDrift) {
           positions[i * 3] = (Math.random() - 0.5) * 150;
-          positions[i * 3 + 1] = -8 + Math.random() * 28;
+          positions[i * 3 + 1] = isBlok ? (0.5 + Math.random() * 18) : (-8 + Math.random() * 28);
           positions[i * 3 + 2] = (Math.random() - 0.5) * 150;
 
           const pick = Math.random();
-          if (pick < 0.45) col.setHex(0x66e0ff);
-          else if (pick < 0.78) col.setHex(0xc480ff);
-          else col.setHex(0xffffff);
+          if (isBlok) {
+            if (pick < 0.5) col.setHex(0xb8c4d4);
+            else if (pick < 0.85) col.setHex(0xffc985);
+            else col.setHex(0x8899ad);
+          } else {
+            if (pick < 0.45) col.setHex(0x66e0ff);
+            else if (pick < 0.78) col.setHex(0xc480ff);
+            else col.setHex(0xffffff);
+          }
 
           meta[i * 4] = (Math.random() - 0.5) * 0.45;
           meta[i * 4 + 1] = (Math.random() - 0.5) * 0.25;
           meta[i * 4 + 2] = (Math.random() - 0.5) * 0.45;
           meta[i * 4 + 3] = Math.random() * Math.PI * 2;
         } else {
-          // Iskry i żar unoszące się nad kalderą lawy (65%) oraz na dziedzińcu Twierdzy (35%)
           const overLava = i < count * 0.65;
           if (overLava) {
             positions[i * 3] = (Math.random() - 0.5) * 24;
@@ -249,7 +277,7 @@
           else col.setHex(0xffe680);
 
           meta[i * 4] = (Math.random() - 0.5) * 0.6;
-          meta[i * 4 + 1] = 1.2 + Math.random() * 2.2; // Unoszenie w górę
+          meta[i * 4 + 1] = 1.2 + Math.random() * 2.2;
           meta[i * 4 + 2] = (Math.random() - 0.5) * 0.6;
           meta[i * 4 + 3] = Math.random() * Math.PI * 2;
         }
@@ -264,11 +292,11 @@
       geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
 
       const mat = new THREE.PointsMaterial({
-        size: isSpace ? 0.24 : 0.26,
+        size: isBlok ? 0.18 : (isDrift ? 0.24 : 0.26),
         map: this.atmoSprite,
         vertexColors: true,
         transparent: true,
-        opacity: isSpace ? 0.72 : 0.88,
+        opacity: isBlok ? 0.48 : (isDrift ? 0.72 : 0.88),
         blending: THREE.AdditiveBlending,
         depthWrite: false
       });
@@ -278,7 +306,7 @@
       this.scene.add(points);
 
       this.atmosphere = {
-        isSpace,
+        isDrift,
         count,
         points,
         positions,
@@ -288,14 +316,14 @@
 
     _updateAtmosphere(dt, time) {
       if (!this.atmosphere) return;
-      const { isSpace, count, points, positions, meta } = this.atmosphere;
+      const { isDrift, count, points, positions, meta } = this.atmosphere;
 
       for (let i = 0; i < count; i++) {
         const idx = i * 3;
         const mIdx = i * 4;
         const phase = meta[mIdx + 3];
 
-        if (isSpace) {
+        if (isDrift) {
           positions[idx] += (meta[mIdx] + Math.sin(time * 0.6 + phase) * 0.18) * dt;
           positions[idx + 1] += (meta[mIdx + 1] + Math.cos(time * 0.8 + phase) * 0.14) * dt;
           positions[idx + 2] += (meta[mIdx + 2] + Math.cos(time * 0.6 + phase) * 0.18) * dt;
@@ -347,24 +375,24 @@
       if (cfg.skyType === 'space') {
         this.hemiLight.color.setHex(0xb8d8ff);
         this.hemiLight.groundColor.setHex(0x2a3e6b);
-        this.baseHemiIntensity = 1.25;
-        this.baseDirIntensity = 0.95;
+        this.hemiLight.intensity = 1.25;
+        this.dirLight.intensity = 0.95;
       } else if (cfg.skyType === 'blokowisko') {
         this.hemiLight.color.setHex(0xc4d6eb);
         this.hemiLight.groundColor.setHex(0x363b42);
-        this.baseHemiIntensity = 1.05;
-        this.baseDirIntensity = 0.85;
+        this.hemiLight.intensity = 1.05;
+        this.dirLight.intensity = 0.85;
       } else {
         this.hemiLight.color.setHex(0xffcca3);
         this.hemiLight.groundColor.setHex(0x3d2116);
-        this.baseHemiIntensity = 0.95;
-        this.baseDirIntensity = 0.90;
+        this.hemiLight.intensity = 0.95;
+        this.dirLight.intensity = 0.90;
       }
       this.setBrightness(this.brightness);
 
       if (cfg.id === 'kosmos') {
         this.map = new Quake.MapKosmos(this.scene, this.tex);
-      } else if (cfg.id === 'blokowisko') {
+      } else if (cfg.id === 'blokowisko' && Quake.MapBlokowisko) {
         this.map = new Quake.MapBlokowisko(this.scene, this.tex);
       } else {
         this.map = new Quake.MapTwierdza(this.scene, this.tex);
@@ -399,6 +427,8 @@
         });
         picker.appendChild(sw);
       });
+
+      this.setBrightness(this.brightness);
     }
 
     _bindEvents() {
@@ -481,6 +511,12 @@
         this.sensitivity = parseFloat(e.target.value);
         document.getElementById('sens-val').textContent = this.sensitivity.toFixed(1);
       });
+
+      const brightSlider = document.getElementById('input-brightness');
+      if (brightSlider) {
+        brightSlider.addEventListener('input', (e) => this.setBrightness(e.target.value));
+        brightSlider.addEventListener('change', (e) => this.setBrightness(e.target.value));
+      }
 
       document.getElementById('select-quality').addEventListener('change', (e) => {
         this._applyQuality(e.target.value);
@@ -802,6 +838,9 @@
     }
 
     _onRemoteShoot(msg) {
+      const rp = this.remotePlayers.get(msg.id);
+      if (rp && rp.triggerShoot) rp.triggerShoot(msg.slot);
+
       const w = Quake.CONFIG.WEAPONS[msg.slot];
       if (!w) return;
       const orig = new THREE.Vector3().fromArray(msg.origin);
@@ -921,7 +960,6 @@
         ctx.fillRect(0, 0, w, w);
       }
 
-      // Wrogowie lub inni gracze
       if (this.mode === 'solo') {
         ctx.fillStyle = '#ff4422';
         for (const e of this.enemies.enemies) {
@@ -938,7 +976,6 @@
         });
       }
 
-      // Gracz
       const px = (this.player.pos.x + half) * scale;
       const pz = (this.player.pos.z + half) * scale;
       ctx.save();
