@@ -394,7 +394,11 @@
         capeRed: new THREE.MeshStandardMaterial({
           color: 0x6b1414, roughness: 0.88, metalness: 0.05, side: THREE.DoubleSide
         }),
-        mawDark: new THREE.MeshStandardMaterial({ color: 0x2b0a0c, roughness: 0.72, metalness: 0.05 }),
+        mawDark: new THREE.MeshStandardMaterial({ color: 0x1e0507, roughness: 0.55, metalness: 0.08 }),
+        fleshGum: new THREE.MeshStandardMaterial({ color: 0x6e181d, roughness: 0.42, metalness: 0.08 }),
+        bloodFur: new THREE.MeshStandardMaterial({ color: 0x5c201c, roughness: 0.88, metalness: 0.06 }),
+        undersuit: new THREE.MeshStandardMaterial({ color: 0x1a1e24, roughness: 0.82, metalness: 0.25 }),
+        visorDark: new THREE.MeshStandardMaterial({ color: 0x0b0e12, roughness: 0.18, metalness: 0.85 }),
         glowRed: new THREE.MeshBasicMaterial({ color: 0xff2e1a }),
         glowAmber: new THREE.MeshBasicMaterial({ color: 0xffaa28 }),
         glowCyan: new THREE.MeshBasicMaterial({ color: 0x66e8ff }),
@@ -662,6 +666,7 @@
         chainsawTeeth: [],
         capeSegments: [],
         swordBladeMat: null,
+        jawPivot: null,
         lightningArcs: []
       };
 
@@ -692,113 +697,184 @@
       };
 
       // =====================================================
-      // 1. ŻOŁDAK (GRUNT) — Taktyczny żołnierz z hełmem, plecakiem i karabinem
+      // 1. ŻOŁDAK (GRUNT) — Groźny żołnierz szturmowy w kanciastym pancerzu,
+      //    z głębokim hełmem taktycznym, wąską czerwoną optyką, maską i ciężkim karabinem
       // =====================================================
       if (type === 'grunt') {
         const hipY = 0.88;
-        const legL = makeLeg(-0.20, hipY, 0.44, 0.44, 0.125, common.leather, primaryMat, common.darkSteel, common.darkSteel);
-        const legR = makeLeg(0.20, hipY, 0.44, 0.44, 0.125, common.leather, primaryMat, common.darkSteel, common.darkSteel);
+        const legL = makeLeg(-0.22, hipY, 0.44, 0.44, 0.138, common.undersuit, primaryMat, common.darkSteel, common.gunMetal);
+        const legR = makeLeg(0.22, hipY, 0.44, 0.44, 0.138, common.undersuit, primaryMat, common.darkSteel, common.gunMetal);
         bodyRoot.add(legL.hip, legR.hip);
         rig.legL = legL.hip; rig.kneeL = legL.knee;
         rig.legR = legR.hip; rig.kneeR = legR.knee;
 
-        const pelvis = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.22, 0.34), common.darkSteel);
+        // Pancerne płyty udowe i pas biodrowy z ładownicami
+        const thighPlateGeo = new THREE.BoxGeometry(0.10, 0.28, 0.22);
+        const tpL = new THREE.Mesh(thighPlateGeo, primaryMat); tpL.position.set(-0.12, -0.20, 0.02);
+        const tpR = new THREE.Mesh(thighPlateGeo, primaryMat); tpR.position.set(0.12, -0.20, 0.02);
+        legL.hip.add(tpL); legR.hip.add(tpR);
+
+        const pelvis = new THREE.Mesh(new THREE.BoxGeometry(0.60, 0.22, 0.36), common.undersuit);
         pelvis.position.y = hipY + 0.04;
-        bodyRoot.add(pelvis);
+        const belt = new THREE.Mesh(new THREE.BoxGeometry(0.64, 0.12, 0.40), common.darkSteel);
+        belt.position.y = hipY + 0.12;
+        const groinGuard = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.22, 0.10), primaryMat);
+        groinGuard.position.set(0, hipY - 0.04, 0.20);
+        groinGuard.rotation.x = -0.15;
+        bodyRoot.add(pelvis, belt, groinGuard);
 
         const torso = new THREE.Group();
         torso.position.y = hipY + 0.14;
+        torso.rotation.x = 0.10; // Agresywna, lekko pochylona sylwetka bojowa
         bodyRoot.add(torso);
         rig.torsoPivot = torso;
 
-        // Kamizelka bojowa + ładownice + pas
-        const chest = new THREE.Mesh(new THREE.BoxGeometry(0.64, 0.64, 0.38), primaryMat);
-        chest.position.y = 0.34; chest.castShadow = true;
-        const vestPlate = new THREE.Mesh(new THREE.BoxGeometry(0.54, 0.46, 0.44), common.darkSteel);
-        vestPlate.position.y = 0.36;
-        torso.add(chest, vestPlate);
+        // Szeroki, klinowaty tors w ciężkiej kamizelce balistycznej
+        const coreSuit = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.24, 0.68, 8), common.undersuit);
+        coreSuit.position.y = 0.35; coreSuit.scale.set(1.15, 1.0, 0.72);
+        const chestPlate = new THREE.Mesh(new THREE.BoxGeometry(0.72, 0.44, 0.42), primaryMat);
+        chestPlate.position.set(0, 0.46, 0.02); chestPlate.castShadow = true;
+        const chestBevel = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.32, 0.12), common.darkSteel);
+        chestBevel.position.set(0, 0.48, 0.21); chestBevel.rotation.x = -0.12;
+        const abPlate = new THREE.Mesh(new THREE.BoxGeometry(0.52, 0.24, 0.36), common.darkSteel);
+        abPlate.position.set(0, 0.18, 0.02);
+        // Wysoki kołnierz pancerny (gorget) wokół szyi — usuwa „kreskówkową” cienką szyjkę
+        const gorget = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.28, 0.16, 8), common.darkSteel);
+        gorget.position.set(0, 0.70, 0.0);
+        torso.add(coreSuit, chestPlate, chestBevel, abPlate, gorget);
 
-        for (const px of [-0.18, 0, 0.18]) {
-          const pouch = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.16, 0.09), common.leather);
-          pouch.position.set(px, 0.18, 0.24);
+        // Ładownice taktyczne i pasy na brzuchu
+        for (const px of [-0.19, 0, 0.19]) {
+          const pouch = new THREE.Mesh(new THREE.BoxGeometry(0.13, 0.17, 0.10), common.leather);
+          pouch.position.set(px, 0.20, 0.22);
           torso.add(pouch);
         }
 
-        // Plecak radiowy z anteną
-        const pack = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.48, 0.22), common.darkSteel);
-        pack.position.set(0, 0.38, -0.26);
-        const ant = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.018, 0.62, 5), common.gunMetal);
-        ant.position.set(0.14, 0.85, -0.28);
-        torso.add(pack, ant);
+        // Ciężki plecak bojowy z pochyloną anteną
+        const pack = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.52, 0.24), common.darkSteel);
+        pack.position.set(0, 0.42, -0.26); pack.castShadow = true;
+        const packTop = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.14, 0.20), rustMat);
+        packTop.position.set(0, 0.70, -0.26);
+        const ant = new THREE.Mesh(new THREE.CylinderGeometry(0.010, 0.018, 0.68, 5), common.gunMetal);
+        ant.position.set(0.18, 0.96, -0.32); ant.rotation.x = -0.18;
+        torso.add(pack, packTop, ant);
 
-        // Głowa w zaokrąglonym hełmie + świecący wizjer (i filtr maski p-gaz na Osiedlu Beton)
+        // Wielowarstwowe, pochylone naramienniki bojowe (poszerzają sylwetkę)
+        for (const sx of [-1, 1]) {
+          const pad = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.24, 0.38), primaryMat);
+          pad.position.set(sx * 0.46, 0.62, 0.01);
+          pad.rotation.z = -sx * 0.32;
+          pad.castShadow = true;
+          const padTrim = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.07, 0.40), common.darkSteel);
+          padTrim.position.set(sx * 0.48, 0.52, 0.01);
+          padTrim.rotation.z = -sx * 0.32;
+          torso.add(pad, padTrim);
+        }
+
+        // GŁOWA: Kanciasty, niski hełm taktyczny + głęboka przyłbica + groźne wąskie czerwone oczy + maska oddechowa
         const head = new THREE.Group();
-        head.position.set(0, 0.72, 0.02);
+        head.position.set(0, 0.72, 0.04);
         torso.add(head);
         rig.headPivot = head;
 
-        const skull = new THREE.Mesh(new THREE.SphereGeometry(0.19, 10, 8), common.darkSteel);
-        skull.position.y = 0.16;
-        const helmet = new THREE.Mesh(
-          new THREE.SphereGeometry(0.23, 12, 8, 0, Math.PI * 2, 0, Math.PI * 0.58),
-          primaryMat
-        );
-        helmet.position.y = 0.18;
-        const visor = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.09, 0.08), common.glowAmber);
-        visor.position.set(0, 0.17, 0.17);
-        head.add(skull, helmet, visor);
+        // Ciemna maska pod hełmem
+        const innerFace = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.30, 0.30), common.visorDark);
+        innerFace.position.set(0, 0.16, 0.01);
+        // Kanciasty hełm z nachodzących na siebie płyt (zero „grzybka” z półkuli!)
+        const helmCrown = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.18, 0.40), primaryMat);
+        helmCrown.position.set(0, 0.28, -0.02); helmCrown.castShadow = true;
+        const helmCrest = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.08, 0.38), common.darkSteel);
+        helmCrest.position.set(0, 0.37, -0.03);
+        // Głęboko wysunięty, gniewny daszek nad oczami
+        const browVisor = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.08, 0.18), primaryMat);
+        browVisor.position.set(0, 0.25, 0.15); browVisor.rotation.x = 0.24;
+        // Osłony policzków i karku
+        const cheekL = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.22, 0.32), primaryMat);
+        cheekL.position.set(-0.17, 0.15, -0.02);
+        const cheekR = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.22, 0.32), primaryMat);
+        cheekR.position.set(0.17, 0.15, -0.02);
+        const neckGuard = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.18, 0.10), common.darkSteel);
+        neckGuard.position.set(0, 0.12, -0.20); neckGuard.rotation.x = 0.22;
+        head.add(innerFace, helmCrown, helmCrest, browVisor, cheekL, cheekR, neckGuard);
 
-        if (isBlok) {
-          const snout = new THREE.Mesh(new THREE.CylinderGeometry(0.065, 0.075, 0.14, 8), common.gunMetal);
-          snout.rotation.x = Math.PI / 2 + 0.25;
-          snout.position.set(0, 0.07, 0.22);
-          head.add(snout);
+        // Dwie wąskie, groźne, skośne soczewki świecące na czerwono głęboko pod daszkiem
+        const eyeGeo = new THREE.BoxGeometry(0.10, 0.036, 0.04);
+        const eyeL = new THREE.Mesh(eyeGeo, common.glowRed);
+        eyeL.position.set(-0.072, 0.185, 0.165); eyeL.rotation.z = -0.18;
+        const eyeR = new THREE.Mesh(eyeGeo, common.glowRed);
+        eyeR.position.set(0.072, 0.185, 0.165); eyeR.rotation.z = 0.18;
+        head.add(eyeL, eyeR);
+
+        // Pancerz szczękowy / respirator z dwoma bocznymi filtrami maski p-gaz
+        const jawMask = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.14, 0.14), common.gunMetal);
+        jawMask.position.set(0, 0.07, 0.15); jawMask.rotation.x = 0.15;
+        head.add(jawMask);
+        const filterGeo = new THREE.CylinderGeometry(0.048, 0.052, 0.11, 8);
+        filterGeo.rotateX(Math.PI / 2);
+        for (const sx of [-1, 1]) {
+          const flt = new THREE.Mesh(filterGeo, isBlok ? rustMat : common.darkSteel);
+          flt.position.set(sx * 0.11, 0.06, 0.20);
+          flt.rotation.y = sx * 0.42;
+          head.add(flt);
         }
 
-        // Ramiona + naramienniki
+        // RAMIONA W DWURĘCZNEJ POZIE STRZELECKIEJ
         const armL = new THREE.Group();
-        armL.position.set(-0.40, 0.58, 0.02);
-        armL.add(
-          new THREE.Mesh(new THREE.SphereGeometry(0.125, 8, 6), primaryMat),
-          (() => { const m = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.08, 0.36, 8), primaryMat); m.position.y = -0.18; return m; })()
-        );
+        armL.position.set(-0.44, 0.56, 0.04);
+        armL.rotation.set(-0.55, 0.42, 0.08);
+        const upL = new THREE.Mesh(new THREE.CylinderGeometry(0.10, 0.088, 0.36, 8), common.undersuit);
+        upL.position.y = -0.18;
         const elbowL = new THREE.Group();
         elbowL.position.y = -0.36;
-        elbowL.rotation.x = -0.75;
-        const faL = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.07, 0.34, 8), common.darkSteel);
+        elbowL.rotation.set(-0.95, 0.35, 0);
+        const faL = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.08, 0.34, 8), primaryMat);
         faL.position.y = -0.17;
-        elbowL.add(faL);
-        armL.add(elbowL);
+        const gloveL = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.11, 0.13), common.darkSteel);
+        gloveL.position.y = -0.35;
+        elbowL.add(faL, gloveL);
+        armL.add(upL, elbowL);
         torso.add(armL);
         rig.armL = armL; rig.elbowL = elbowL;
 
         const armR = new THREE.Group();
-        armR.position.set(0.40, 0.58, 0.02);
-        armR.rotation.x = -0.55;
-        armR.add(
-          new THREE.Mesh(new THREE.SphereGeometry(0.125, 8, 6), primaryMat),
-          (() => { const m = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.08, 0.34, 8), primaryMat); m.position.y = -0.17; return m; })()
-        );
+        armR.position.set(0.44, 0.56, 0.04);
+        armR.rotation.set(-0.62, -0.18, -0.05);
+        const upR = new THREE.Mesh(new THREE.CylinderGeometry(0.10, 0.088, 0.36, 8), common.undersuit);
+        upR.position.y = -0.18;
         const elbowR = new THREE.Group();
-        elbowR.position.y = -0.34;
-        elbowR.rotation.x = -0.85;
-        const faR = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.07, 0.30, 8), common.darkSteel);
-        faR.position.y = -0.15;
-        elbowR.add(faR);
+        elbowR.position.y = -0.36;
+        elbowR.rotation.set(-0.88, 0, 0);
+        const faR = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.08, 0.32, 8), primaryMat);
+        faR.position.y = -0.16;
+        const gloveR = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.11, 0.13), common.darkSteel);
+        gloveR.position.y = -0.33;
+        elbowR.add(faR, gloveR);
 
-        // Szczegółowy karabin szturmowy
+        // Ciężki, ostry karabin bojowy z kolbą, lunetą i bagnetem/hamulcem wylotowym
         const rifle = new THREE.Group();
-        rifle.position.set(0, -0.28, 0.14);
+        rifle.position.set(-0.06, -0.32, 0.18);
         rifle.rotation.x = Math.PI / 2;
-        const rec = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.15, 0.56), common.gunMetal);
-        const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.032, 0.038, 0.48, 8), common.darkSteel);
-        barrel.rotation.x = Math.PI / 2; barrel.position.set(0, 0.02, 0.44);
-        const mag = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.24, 0.11), common.darkSteel);
-        mag.position.set(0, -0.16, 0.08); mag.rotation.x = 0.22;
-        const muzzleGlow = new THREE.Mesh(new THREE.SphereGeometry(0.09, 8, 6), common.glowAmber.clone());
-        muzzleGlow.position.set(0, 0.02, 0.70);
+        const stock = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.14, 0.32), common.darkSteel);
+        stock.position.set(0, -0.02, -0.36);
+        const rec = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.16, 0.56), common.gunMetal);
+        const shroud = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.11, 0.36), common.darkSteel);
+        shroud.position.set(0, 0.02, 0.42);
+        const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.028, 0.034, 0.58, 8), common.darkSteel);
+        barrel.rotation.x = Math.PI / 2; barrel.position.set(0, 0.03, 0.54);
+        const underTube = new THREE.Mesh(new THREE.CylinderGeometry(0.034, 0.034, 0.34, 6), rustMat);
+        underTube.rotation.x = Math.PI / 2; underTube.position.set(0, -0.05, 0.44);
+        const bayonet = new THREE.Mesh(new THREE.BoxGeometry(0.02, 0.06, 0.24), common.bone);
+        bayonet.position.set(0, -0.06, 0.72);
+        const mag = new THREE.Mesh(new THREE.BoxGeometry(0.065, 0.28, 0.10), common.darkSteel);
+        mag.position.set(0, -0.18, 0.08); mag.rotation.x = 0.28;
+        const scope = new THREE.Mesh(new THREE.CylinderGeometry(0.032, 0.036, 0.22, 8), common.darkSteel);
+        scope.rotation.x = Math.PI / 2; scope.position.set(0, 0.12, 0.04);
+        const scopeDot = new THREE.Mesh(new THREE.SphereGeometry(0.022, 6, 6), common.glowRed);
+        scopeDot.position.set(0, 0.12, 0.15);
+        const muzzleGlow = new THREE.Mesh(new THREE.SphereGeometry(0.10, 8, 6), common.glowAmber.clone());
+        muzzleGlow.position.set(0, 0.03, 0.85);
         muzzleGlow.visible = false;
-        rifle.add(rec, barrel, mag, muzzleGlow);
+        rifle.add(stock, rec, shroud, barrel, underTube, bayonet, mag, scope, scopeDot, muzzleGlow);
         elbowR.add(rifle);
         armR.add(elbowR);
         torso.add(armR);
@@ -1071,77 +1147,270 @@
       }
 
       // =====================================================
-      // 4. SZAMBLER (SHAMBLER) — Futrzana bestia bez oczu z paszczą pełną kłów,
-      //    zakrwawionymi szponami i wyładowaniami błyskawic między łapami
+      // 4. SZAMBLER (SHAMBLER) — Potężna, bezoka bestia o szerokich barach,
+      //    złożona z nachodzących na siebie mas mięśniowo-futrzanych,
+      //    z szerokim, rozwartym pyskiem pełnym krzywych kłów i długimi, zakrzywionymi pazurami
       // =====================================================
       else {
-        const hipY = 1.04;
-        const legL = makeLeg(-0.38, hipY, 0.52, 0.52, 0.22, primaryMat, primaryMat, common.mawDark, primaryMat);
-        const legR = makeLeg(0.38, hipY, 0.52, 0.52, 0.22, primaryMat, primaryMat, common.mawDark, primaryMat);
+        const hipY = 1.06;
+
+        // Masywne, zwierzęce nogi z szerokimi łapami i zakrzywionymi pazurami (zamiast butów)
+        const makeBeastLeg = (side) => {
+          const hip = new THREE.Group();
+          hip.position.set(side * 0.40, hipY, -0.02);
+
+          const thigh = new THREE.Mesh(new THREE.CylinderGeometry(0.25, 0.19, 0.56, 9), primaryMat);
+          thigh.position.set(0, -0.26, 0.04);
+          thigh.rotation.x = -0.18;
+          thigh.scale.set(1.05, 1.0, 1.15);
+          thigh.castShadow = true;
+          const hipBulk = new THREE.Mesh(new THREE.DodecahedronGeometry(0.26, 1), primaryMat);
+          hipBulk.position.set(side * 0.04, -0.08, -0.02);
+          hip.add(hipBulk, thigh);
+
+          const knee = new THREE.Group();
+          knee.position.set(0, -0.52, 0.08);
+          const calf = new THREE.Mesh(new THREE.CylinderGeometry(0.20, 0.16, 0.52, 9), primaryMat);
+          calf.position.set(0, -0.25, -0.04);
+          calf.rotation.x = 0.14;
+          calf.castShadow = true;
+          // Szeroka, płaska łapa z 3 pazurami
+          const foot = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.14, 0.52), common.bloodFur);
+          foot.position.set(0, -0.48, 0.08);
+          foot.castShadow = true;
+          knee.add(calf, foot);
+
+          const footClawGeo = new THREE.ConeGeometry(0.042, 0.24, 5);
+          footClawGeo.rotateX(Math.PI / 2 + 0.18);
+          for (const fx of [-0.12, 0.0, 0.12]) {
+            const fc = new THREE.Mesh(footClawGeo, common.bone);
+            fc.position.set(fx, -0.49, 0.40);
+            knee.add(fc);
+          }
+          hip.add(knee);
+          return { hip, knee };
+        };
+
+        const legL = makeBeastLeg(-1);
+        const legR = makeBeastLeg(1);
         bodyRoot.add(legL.hip, legR.hip);
         rig.legL = legL.hip; rig.kneeL = legL.knee;
         rig.legR = legR.hip; rig.kneeR = legR.knee;
 
+        // Węższa miednica (buduje muskularny kształt litery V zamiast okrągłej „bombki”!)
+        const pelvis = new THREE.Mesh(new THREE.CylinderGeometry(0.38, 0.44, 0.34, 9), primaryMat);
+        pelvis.position.set(0, hipY + 0.04, -0.04);
+        pelvis.scale.set(1.18, 1.0, 0.78);
+        bodyRoot.add(pelvis);
+
         const torso = new THREE.Group();
-        torso.position.y = hipY + 0.12;
-        torso.rotation.x = 0.16;
+        torso.position.set(0, hipY + 0.14, 0);
+        torso.rotation.x = 0.22; // Ciężkie, drapieżne pochylenie bestii
         bodyRoot.add(torso);
         rig.torsoPivot = torso;
 
-        // Ogromny futrzany tułów + grube kępy sierści na barach i plecach
-        const chest = new THREE.Mesh(new THREE.SphereGeometry(0.68, 12, 10), primaryMat);
-        chest.position.y = 0.58; chest.scale.set(1.18, 1.15, 0.92); chest.castShadow = true;
-        const hunch = new THREE.Mesh(new THREE.DodecahedronGeometry(0.50, 1), primaryMat);
-        hunch.position.set(0, 1.02, -0.18); hunch.scale.set(1.32, 0.78, 0.96);
-        torso.add(chest, hunch);
+        // TUŁÓW Z NACHODZĄCYCH NA SIEBIE MAS MIĘŚNIOWYCH I FUTRA (koniec z kulą!)
+        // 1. Główny klin klatki piersiowej i talii (szeroki u góry, zwężany ku dołowi)
+        const ribcage = new THREE.Mesh(new THREE.CylinderGeometry(0.66, 0.36, 0.96, 10), primaryMat);
+        ribcage.position.set(0, 0.50, 0.0);
+        ribcage.scale.set(1.18, 1.0, 0.76);
+        ribcage.castShadow = true;
+        torso.add(ribcage);
 
-        // Bezoka głowa z szeroką, rozwartą paszczą pełną białych kłów!
+        // 2. Dwie potężne, kanciaste masy mięśni piersiowych z przodu
+        for (const sx of [-1, 1]) {
+          const pec = new THREE.Mesh(new THREE.DodecahedronGeometry(0.42, 1), primaryMat);
+          pec.position.set(sx * 0.34, 0.68, 0.24);
+          pec.scale.set(1.12, 0.88, 0.72);
+          pec.rotation.set(0.15, sx * 0.22, -sx * 0.14);
+          pec.castShadow = true;
+          torso.add(pec);
+        }
+
+        // 3. Mięśnie brzucha i zakrwawiona dolna sierść na torsie
+        const gut = new THREE.Mesh(new THREE.CylinderGeometry(0.40, 0.34, 0.46, 8), common.bloodFur);
+        gut.position.set(0, 0.24, 0.12);
+        gut.scale.set(1.08, 1.0, 0.74);
+        torso.add(gut);
+
+        // 4. Potężny garb grzbietowy + nachodzące na siebie kępy grzywy na karku i plecach
+        const upperBack = new THREE.Mesh(new THREE.DodecahedronGeometry(0.56, 1), primaryMat);
+        upperBack.position.set(0, 0.96, -0.18);
+        upperBack.scale.set(1.38, 0.82, 0.88);
+        upperBack.castShadow = true;
+        torso.add(upperBack);
+
+        // Postrzępione kępy futra na grzbiecie i wokół barków (rozbijają sylwetkę)
+        const tuftGeo = new THREE.ConeGeometry(0.20, 0.48, 5);
+        const maneSpecs = [
+          [-0.58, 1.02, -0.12, -0.35, 0.55],
+          [ 0.58, 1.02, -0.12, -0.35, -0.55],
+          [-0.36, 1.18, -0.24, -0.55, 0.28],
+          [ 0.36, 1.18, -0.24, -0.55, -0.28],
+          [ 0.00, 1.24, -0.30, -0.68, 0.00],
+          [ 0.00, 0.82, -0.44, -1.05, 0.00]
+        ];
+        for (const [tx, ty, tz, rx, rz] of maneSpecs) {
+          const tuft = new THREE.Mesh(tuftGeo, primaryMat);
+          tuft.position.set(tx, ty, tz);
+          tuft.rotation.set(rx, 0, rz);
+          torso.add(tuft);
+        }
+
+        // =====================================================
+        // GŁOWA SZAMBLERA: BEZ OCZU — TYLKO CIĘŻKIE CZOŁO I WIELKI PYSK Z ZĘBAMI!
+        // =====================================================
         const head = new THREE.Group();
-        head.position.set(0, 1.14, 0.24);
+        head.position.set(0, 0.96, 0.30);
         torso.add(head);
         rig.headPivot = head;
 
-        const dome = new THREE.Mesh(new THREE.SphereGeometry(0.34, 12, 10), primaryMat);
-        dome.position.y = 0.22; dome.scale.set(1.06, 0.96, 1.08);
-        const maw = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.24, 0.22), common.mawDark);
-        maw.position.set(0, 0.12, 0.25);
-        head.add(dome, maw);
+        // Kanciasty, bezoki czerep pochylony w przód (bez żadnej gładkiej kuli i bez oczu!)
+        const cranium = new THREE.Mesh(new THREE.DodecahedronGeometry(0.36, 1), primaryMat);
+        cranium.position.set(0, 0.26, -0.06);
+        cranium.scale.set(1.18, 0.86, 1.08);
+        cranium.castShadow = true;
 
-        const fangGeo = new THREE.ConeGeometry(0.032, 0.13, 5);
-        for (let f = -2; f <= 2; f++) {
-          const topF = new THREE.Mesh(fangGeo, common.bone);
-          topF.position.set(f * 0.088, 0.20, 0.34);
-          topF.rotation.x = Math.PI;
-          const botF = new THREE.Mesh(fangGeo, common.bone);
-          botF.position.set(f * 0.082, 0.04, 0.33);
-          head.add(topF, botF);
+        // Ciężki, nawisający wał nad pyskiem + mięsiste policzki z boków paszczy
+        const browSlab = new THREE.Mesh(new THREE.BoxGeometry(0.68, 0.18, 0.42), primaryMat);
+        browSlab.position.set(0, 0.26, 0.14);
+        browSlab.rotation.x = 0.24;
+        const crestBack = new THREE.Mesh(new THREE.ConeGeometry(0.28, 0.42, 6), primaryMat);
+        crestBack.position.set(0, 0.42, -0.20);
+        crestBack.rotation.x = -0.82;
+
+        // Górna szczęka + ciemne, głębokie gardło + mięsiste czerwone dziąsła (półokrągły łuk, ZERO kwadratu!)
+        const throat = new THREE.Mesh(new THREE.CylinderGeometry(0.26, 0.22, 0.34, 10), common.mawDark);
+        throat.rotation.x = Math.PI / 2;
+        throat.position.set(0, 0.06, 0.14);
+        throat.scale.set(1.25, 1.0, 0.85);
+
+        const upperGum = new THREE.Mesh(new THREE.TorusGeometry(0.24, 0.065, 6, 12, Math.PI), common.fleshGum);
+        upperGum.rotation.x = Math.PI / 2;
+        upperGum.position.set(0, 0.16, 0.18);
+        upperGum.scale.set(1.28, 1.15, 1.0);
+
+        const cheekL = new THREE.Mesh(new THREE.DodecahedronGeometry(0.18, 0), common.bloodFur);
+        cheekL.position.set(-0.33, 0.09, 0.14); cheekL.scale.set(0.8, 1.1, 1.2);
+        const cheekR = new THREE.Mesh(new THREE.DodecahedronGeometry(0.18, 0), common.bloodFur);
+        cheekR.position.set(0.33, 0.09, 0.14); cheekR.scale.set(0.8, 1.1, 1.2);
+
+        head.add(cranium, browSlab, crestBack, throat, upperGum, cheekL, cheekR);
+
+        // Górny łuk 7 wielkich, nieregularnych, zakrzywionych kłów!
+        const bigFangGeo = new THREE.ConeGeometry(0.044, 0.22, 6);
+        const midFangGeo = new THREE.ConeGeometry(0.034, 0.16, 5);
+        for (let i = 0; i < 7; i++) {
+          const frac = i / 6;
+          const ang = THREE.MathUtils.lerp(-1.18, 1.18, frac);
+          const isCanine = (i === 1 || i === 5);
+          const tooth = new THREE.Mesh(isCanine ? bigFangGeo : midFangGeo, common.bone);
+          tooth.position.set(Math.sin(ang) * 0.29, 0.11 - (isCanine ? 0.03 : 0), 0.18 + Math.cos(ang) * 0.22);
+          tooth.rotation.x = Math.PI + 0.18;
+          tooth.rotation.z = -ang * 0.14;
+          head.add(tooth);
         }
 
-        // Dwie potężne łapy z długimi, zakrwawionymi szponami
+        // RUCHOMA DOLNA SZCZĘKA (rozwiera się szeroko przy ryku / ładowaniu błyskawic!)
+        const jawPivot = new THREE.Group();
+        jawPivot.position.set(0, 0.02, 0.08);
+        jawPivot.rotation.x = 0.24; // Domyślnie lekko rozwarta paszcza
+        head.add(jawPivot);
+        rig.jawPivot = jawPivot;
+
+        const lowerJaw = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.20, 0.16, 9), common.bloodFur);
+        lowerJaw.position.set(0, -0.07, 0.14);
+        lowerJaw.scale.set(1.18, 1.0, 1.08);
+        const lowerGum = new THREE.Mesh(new THREE.TorusGeometry(0.22, 0.058, 6, 12, Math.PI), common.fleshGum);
+        lowerGum.rotation.x = Math.PI / 2;
+        lowerGum.position.set(0, -0.01, 0.12);
+        lowerGum.scale.set(1.22, 1.10, 1.0);
+        jawPivot.add(lowerJaw, lowerGum);
+
+        // Dolny łuk 7 wielkich, ostrych kłów celujących w górę!
+        for (let i = 0; i < 7; i++) {
+          const frac = i / 6;
+          const ang = THREE.MathUtils.lerp(-1.12, 1.12, frac);
+          const isTusk = (i === 0 || i === 6 || i === 2 || i === 4);
+          const tooth = new THREE.Mesh(isTusk ? bigFangGeo : midFangGeo, common.bone);
+          tooth.position.set(Math.sin(ang) * 0.26, 0.05 + (isTusk ? 0.03 : 0), 0.12 + Math.cos(ang) * 0.20);
+          tooth.rotation.x = -0.22;
+          tooth.rotation.z = ang * 0.12;
+          jawPivot.add(tooth);
+        }
+
+        // =====================================================
+        // POTĘŻNE ŁAPY YETI Z DŁUGIMI, DWUSEGMENTOWYMI, ZAKRZYWIONYMI PAZURAMI!
+        // =====================================================
         const makeClawArm = (side) => {
           const arm = new THREE.Group();
-          arm.position.set(side * 0.74, 0.92, 0.06);
-          arm.rotation.x = -0.32;
-          const sh = new THREE.Mesh(new THREE.SphereGeometry(0.24, 8, 6), primaryMat);
-          const up = new THREE.Mesh(new THREE.CylinderGeometry(0.19, 0.17, 0.56, 8), primaryMat);
-          up.position.y = -0.28; up.castShadow = true;
-          arm.add(sh, up);
+          arm.position.set(side * 0.80, 0.88, 0.04);
+          arm.rotation.x = -0.28;
+
+          // Wielki naramienny mięsień + kępa futra na barku
+          const deltoid = new THREE.Mesh(new THREE.DodecahedronGeometry(0.32, 1), primaryMat);
+          deltoid.scale.set(1.10, 1.05, 0.96);
+          deltoid.castShadow = true;
+          const up = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.19, 0.58, 9), primaryMat);
+          up.position.y = -0.30; up.castShadow = true;
+          arm.add(deltoid, up);
 
           const elbow = new THREE.Group();
-          elbow.position.y = -0.56; elbow.rotation.x = -0.58;
-          const fa = new THREE.Mesh(new THREE.CylinderGeometry(0.17, 0.15, 0.52, 8), primaryMat);
-          fa.position.y = -0.26;
-          const paw = new THREE.Mesh(new THREE.SphereGeometry(0.17, 8, 6), common.bloodClaw);
-          paw.position.y = -0.54;
-          elbow.add(fa, paw);
+          elbow.position.y = -0.58;
+          elbow.rotation.x = -0.62;
 
-          const clawGeo = new THREE.ConeGeometry(0.038, 0.32, 6);
-          for (const cx of [-0.09, 0, 0.09]) {
-            const cl = new THREE.Mesh(clawGeo, common.bloodClaw);
-            cl.position.set(cx, -0.70, 0.08);
-            cl.rotation.x = Math.PI + 0.35;
-            elbow.add(cl);
+          // Ogromne przedramię rozszerzające się ku nadgarstkowi (sylwetka goryla/Szamblera!)
+          const forearm = new THREE.Mesh(new THREE.CylinderGeometry(0.20, 0.26, 0.56, 9), primaryMat);
+          forearm.position.y = -0.28; forearm.castShadow = true;
+          const bloodyWrist = new THREE.Mesh(new THREE.CylinderGeometry(0.25, 0.22, 0.20, 9), common.bloodFur);
+          bloodyWrist.position.y = -0.56;
+          // Szeroka, płaska dłoń z kłykciami (zamiast okrągłej kulki!)
+          const palm = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.20, 0.26), common.bloodClaw);
+          palm.position.set(0, -0.68, 0.06);
+          palm.castShadow = true;
+          elbow.add(forearm, bloodyWrist, palm);
+
+          // 4 DŁUGIE, ZAKRZYWIONE PAZURY (każdy z 2 zagiętych segmentów jak sierpy!) + pazur kciuka
+          const clawBaseGeo = new THREE.CylinderGeometry(0.032, 0.048, 0.24, 6);
+          const clawTipGeo = new THREE.ConeGeometry(0.034, 0.30, 6);
+
+          for (let c = 0; c < 4; c++) {
+            const frac = (c / 3) - 0.5; // -0.5 .. +0.5
+            const clawRoot = new THREE.Group();
+            clawRoot.position.set(frac * 0.30, -0.75, 0.14);
+            clawRoot.rotation.z = -frac * 0.38;
+            clawRoot.rotation.x = 0.26; // Wysunięte do przodu
+
+            // Segment 1 (zakrwawiona nasada pazura)
+            const seg1 = new THREE.Mesh(clawBaseGeo, common.bloodClaw);
+            seg1.position.y = -0.11;
+            clawRoot.add(seg1);
+
+            // Segment 2 (długie, ostro zagięte do wewnątrz kościane ostrze pazura)
+            const tipPivot = new THREE.Group();
+            tipPivot.position.set(0, -0.22, 0);
+            tipPivot.rotation.x = -0.62; // Wyraźne hakowate zakrzywienie!
+            const seg2 = new THREE.Mesh(clawTipGeo, common.bone);
+            seg2.position.y = -0.14;
+            seg2.rotation.x = Math.PI;
+            tipPivot.add(seg2);
+
+            clawRoot.add(tipPivot);
+            elbow.add(clawRoot);
           }
+
+          // Boczne pazurzysko kciuka od wewnętrznej strony łapy
+          const thumbRoot = new THREE.Group();
+          thumbRoot.position.set(-side * 0.20, -0.68, 0.10);
+          thumbRoot.rotation.set(0.15, 0, side * 0.85);
+          const th1 = new THREE.Mesh(new THREE.CylinderGeometry(0.028, 0.042, 0.18, 6), common.bloodClaw);
+          th1.position.y = -0.09;
+          const th2 = new THREE.Mesh(new THREE.ConeGeometry(0.030, 0.22, 6), common.bone);
+          th2.position.set(0, -0.26, -0.04);
+          th2.rotation.x = Math.PI - 0.45;
+          thumbRoot.add(th1, th2);
+          elbow.add(thumbRoot);
+
           arm.add(elbow);
           return { arm, elbow };
         };
@@ -1612,7 +1881,7 @@
         e.flinchTimer = Math.max(0, e.flinchTimer - dt);
         flinchX = -Math.sin((e.flinchTimer / 0.22) * Math.PI) * 0.32;
       }
-      const baseLean = (e.type === 'ogre' || e.type === 'shambler') ? 0.16 : 0.04;
+      const baseLean = (e.type === 'shambler') ? 0.22 : (e.type === 'ogre' ? 0.18 : (e.type === 'grunt' ? 0.10 : 0.04));
       if (rig.torsoPivot) {
         rig.torsoPivot.rotation.x = baseLean + flinchX;
         rig.torsoPivot.rotation.y = Math.sin(ph) * 0.12 * speedNorm;
@@ -1639,8 +1908,9 @@
       const windFrac = e.windingUp ? (1 - e.windupTimer / Math.max(0.05, e.windupDuration)) : 0;
 
       if (e.type === 'grunt') {
-        if (rig.armR) rig.armR.rotation.x = -0.55 - windFrac * 0.45 + oppSwing * 0.15;
-        if (rig.armL) rig.armL.rotation.x = -0.35 + swing * 0.35;
+        // Obie ręce trzymają karabin w zwartej pozie szturmowej
+        if (rig.armR) rig.armR.rotation.x = -0.62 - windFrac * 0.28 + oppSwing * 0.12;
+        if (rig.armL) rig.armL.rotation.x = -0.55 - windFrac * 0.22 + swing * 0.12;
         if (rig.muzzleGlow) {
           rig.muzzleGlow.visible = e.windingUp;
           if (e.windingUp) rig.muzzleGlow.scale.setScalar(0.7 + windFrac * 0.9);
@@ -1683,31 +1953,37 @@
         }
       } else if (e.type === 'shambler') {
         if (e.windingUp) {
-          // Unosi obie łapy wysoko i iskrzy błyskawicami między szponami!
-          const lift = -0.32 - windFrac * 1.85;
-          if (rig.armL) { rig.armL.rotation.x = lift; rig.armL.rotation.z = -0.35 * windFrac; }
-          if (rig.armR) { rig.armR.rotation.x = lift; rig.armR.rotation.z = 0.35 * windFrac; }
+          // Unosi łapy wysoko, rozwiera szeroko kłapiącą paszczę i iskrzy błyskawicami między pazurami!
+          const lift = -0.28 - windFrac * 1.88;
+          if (rig.armL) { rig.armL.rotation.x = lift; rig.armL.rotation.z = -0.38 * windFrac; }
+          if (rig.armR) { rig.armR.rotation.x = lift; rig.armR.rotation.z = 0.38 * windFrac; }
+          if (rig.jawPivot) {
+            rig.jawPivot.rotation.x = 0.28 + windFrac * 0.52 + Math.sin(this.time * 24) * 0.05;
+          }
 
           for (const line of rig.lightningArcs) {
             line.visible = true;
             const attr = line.geometry.attributes.position;
-            const yArc = 1.45 + windFrac * 0.45;
+            const yArc = 1.52 + windFrac * 0.48;
             for (let k = 0; k < 6; k++) {
               const frac = k / 5;
-              const lx = THREE.MathUtils.lerp(-0.62, 0.62, frac);
-              const jitter = (k === 0 || k === 5) ? 0 : 0.24;
+              const lx = THREE.MathUtils.lerp(-0.68, 0.68, frac);
+              const jitter = (k === 0 || k === 5) ? 0 : 0.26;
               attr.setXYZ(
                 k,
                 lx,
                 yArc + (Math.random() - 0.5) * jitter,
-                0.55 + (Math.random() - 0.5) * jitter
+                0.58 + (Math.random() - 0.5) * jitter
               );
             }
             attr.needsUpdate = true;
           }
         } else {
-          if (rig.armL) { rig.armL.rotation.x = -0.32 + swing * 0.35; rig.armL.rotation.z = 0; }
-          if (rig.armR) { rig.armR.rotation.x = -0.32 + oppSwing * 0.35; rig.armR.rotation.z = 0; }
+          if (rig.armL) { rig.armL.rotation.x = -0.28 + swing * 0.38; rig.armL.rotation.z = 0; }
+          if (rig.armR) { rig.armR.rotation.x = -0.28 + oppSwing * 0.38; rig.armR.rotation.z = 0; }
+          if (rig.jawPivot) {
+            rig.jawPivot.rotation.x = 0.22 + Math.sin(this.time * 3.8 + ph) * 0.08;
+          }
           for (const line of rig.lightningArcs) line.visible = false;
         }
       }
