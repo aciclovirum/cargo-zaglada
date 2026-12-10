@@ -27,6 +27,9 @@
       this.baseHemiIntensity = 0.95;
       this.baseDirIntensity = 0.90;
       this.mapLights = [];
+      this.navGrid = null;
+      this.navFlow = null;
+      this.navFlowTimer = 0;
 
       this.hemiLight = new THREE.HemisphereLight(0xffcca3, 0x3d2116, this.baseHemiIntensity);
       this.scene.add(this.hemiLight);
@@ -185,8 +188,194 @@
     }
 
     // =========================================================
-    // KOLIZJE PRZECIWNIKÓW Z PRZESZKODAMI I OMIJANIE PRZESZKÓD
+    // ZAAWANSOWANA NAWIGACJA AI PRZECIWNIKÓW (FLOW FIELD + PIĘTRA + SKOCZNIE + KOLIZJE)
     // =========================================================
+    _buildNavGrid() {
+      this.navGrid = null;
+      this.navFlow = null;
+      this.navFlowTimer = 0;
+      if (!this.map || !this.map.colliders) return;
+
+      const mapSize = this.map.mapSize || 160;
+      const half = mapSize * 0.5;
+      const cell = 2.5;
+      const n = Math.ceil(mapSize / cell);
+      const colliders = this.map.colliders;
+      const walkable = new Uint8Array(n * n);
+
+      for (let gz = 0; gz < n; gz++) {
+        for (let gx = 0; gx < n; gx++) {
+          const wx = -half + (gx + 0.5) * cell;
+          const wz = -half + (gz + 0.5) * cell;
+          const blocked = this._isEnemySpotBlocked(wx, 0.0, wz, 0.72, colliders);
+          const hasFloor = this._hasGroundNear(wx, 0.0, wz, colliders);
+          walkable[gz * n + gx] = (!blocked && hasFloor) ? 1 : 0;
+        }
+      }
+
+      // Wyznacz wejścia na rampy dla nawigacji wielopoziomowej
+      const rampNodes = [];
+      for (let i = 0; i < colliders.length; i++) {
+        const c = colliders[i];
+        if (!c.isRamp) continue;
+        const cx = (c.minX + c.maxX) * 0.5;
+        const cz = (c.minZ + c.maxZ) * 0.5;
+        let lowX = cx, lowZ = cz, highX = cx, highZ = cz;
+        if (c.rampAxis === 'x') {
+          lowX = c.rampDir > 0 ? (c.minX - 1.0) : (c.maxX + 1.0);
+          highX = c.rampDir > 0 ? (c.maxX + 1.0) : (c.minX - 1.0);
+        } else {
+          lowZ = c.rampDir > 0 ? (c.minZ - 1.0) : (c.maxZ + 1.0);
+          highZ = c.rampDir > 0 ? (c.maxZ + 1.0) : (c.minZ - 1.0);
+        }
+        rampNodes.push({
+          lowX, lowY: c.minY, lowZ,
+          highX, highY: c.maxY, highZ,
+          collider: c
+        });
+      }
+
+      this.navGrid = {
+        half, cell, n, walkable, rampNodes,
+        dist: new Int16Array(n * n),
+        queueX: new Int16Array(n * n),
+        queueZ: new Int16Array(n * n)
+      };
+    }
+
+    _hasGroundNear(px, py, pz, colliders) {
+      for (let i = 0; i < colliders.length; i++) {
+        const c = colliders[i];
+        if (px >= c.minX - 0.1 && px <= c.maxX + 0.1 && pz >= c.minZ - 0.1 && pz <= c.maxZ + 0.1) {
+          if (c.isRamp) {
+            if (py >= c.minY - 1.2 && py <= c.maxY + 1.2) return true;
+          } else if (c.maxY >= py - 1.8 && c.maxY <= py + 0.65) {
+            return true;
+          }
+        }
+      }
+      return false;
+    }
+
+    _findEnemyGroundY(px, py, pz, colliders) {
+      let bestY = -Infinity;
+      const probeTop = py + 0.60;
+      for (let i = 0; i < colliders.length; i++) {
+        const c = colliders[i];
+        if (px >= c.minX - 0.18 && px <= c.maxX + 0.18 && pz >= c.minZ - 0.18 && pz <= c.maxZ + 0.18) {
+          if (c.isRamp) {
+            const t = c.rampAxis === 'x'
+              ? THREE.MathUtils.clamp((px - c.minX) / Math.max(0.001, c.maxX - c.minX), 0, 1)
+              : THREE.MathUtils.clamp((pz - c.minZ) / Math.max(0.001, c.maxZ - c.minZ), 0, 1);
+            const ry = c.rampDir > 0 ? c.minY + t * (c.maxY - c.minY) : c.maxY - t * (c.maxY - c.minY);
+            if (ry <= probeTop + 0.25 && ry > bestY) {
+              bestY = ry;
+            }
+          } else if (c.maxY <= probeTop && c.maxY > bestY) {
+            bestY = c.maxY;
+          }
+        }
+      }
+      return bestY;
+    }
+
+    _worldToNavCell(wx, wz) {
+      const g = this.navGrid;
+      const gx = THREE.MathUtils.clamp(Math.floor((wx + g.half) / g.cell), 0, g.n - 1);
+      const gz = THREE.MathUtils.clamp(Math.floor((wz + g.half) / g.cell), 0, g.n - 1);
+      return [gx, gz];
+    }
+
+    _updateNavFlowField(dt) {
+      if (!this.navGrid || !this.map || !this.map.colliders) return;
+      this.navFlowTimer -= dt;
+      if (this.navFlowTimer > 0 && this.navFlow) return;
+      this.navFlowTimer = 0.24;
+
+      const g = this.navGrid;
+      const n = g.n;
+      const dist = g.dist;
+      const walkable = g.walkable;
+      const colliders = this.map.colliders;
+      dist.fill(-1);
+
+      const qx = g.queueX;
+      const qz = g.queueZ;
+      let head = 0, tail = 0;
+
+      const seedPoint = (wx, wz) => {
+        const [gx, gz] = this._worldToNavCell(wx, wz);
+        const idx = gz * n + gx;
+        if (dist[idx] === -1) {
+          dist[idx] = 0;
+          qx[tail] = gx;
+          qz[tail] = gz;
+          tail++;
+        }
+      };
+
+      const py = this.player.pos.y;
+      if (py > 2.3) {
+        // Gracz jest na balkonie, dachu lub podeście — kieruj wrogów z parteru do skoczni i wejść na rampy w górę
+        if (this.map.jumpPads) {
+          for (const jp of this.map.jumpPads) {
+            if (jp.y >= -1.0 && jp.y <= 1.2) seedPoint(jp.x, jp.z);
+          }
+        }
+        for (const r of g.rampNodes) {
+          if (r.lowY >= -0.6 && r.lowY <= 0.8 && r.highY >= 1.2) seedPoint(r.lowX, r.lowZ);
+        }
+        seedPoint(this.player.pos.x, this.player.pos.z);
+      } else if (py < -2.3) {
+        // Gracz jest w piwnicy — kieruj wrogów z parteru do zejść w dół
+        for (const r of g.rampNodes) {
+          if (r.highY >= -0.6 && r.highY <= 0.8 && r.lowY <= -2.0) seedPoint(r.highX, r.highZ);
+        }
+        seedPoint(this.player.pos.x, this.player.pos.z);
+      } else {
+        seedPoint(this.player.pos.x, this.player.pos.z);
+      }
+
+      const dirs = [[1, 0], [-1, 0], [0, 1], [0, -1]];
+      while (head < tail) {
+        const cx = qx[head];
+        const cz = qz[head];
+        head++;
+        const cd = dist[cz * n + cx];
+        const cwx = -g.half + (cx + 0.5) * g.cell;
+        const cwz = -g.half + (cz + 0.5) * g.cell;
+
+        for (let d = 0; d < 4; d++) {
+          const nx = cx + dirs[d][0];
+          const nz = cz + dirs[d][1];
+          if (nx < 0 || nx >= n || nz < 0 || nz >= n) continue;
+          const idx = nz * n + nx;
+          if (dist[idx] !== -1 || !walkable[idx]) continue;
+          const nwx = -g.half + (nx + 0.5) * g.cell;
+          const nwz = -g.half + (nz + 0.5) * g.cell;
+          // Sprawdź środek krawędzi, żeby przepływ nie przechodził przez cienką ścianę
+          if (this._isEnemySpotBlocked((cwx + nwx) * 0.5, 0.0, (cwz + nwz) * 0.5, 0.45, colliders)) continue;
+          dist[idx] = cd + 1;
+          qx[tail] = nx;
+          qz[tail] = nz;
+          tail++;
+        }
+      }
+      this.navFlow = dist;
+    }
+
+    _isSegmentClearForEnemy(x0, y, z0, x1, z1, r, colliders) {
+      const dist = Math.hypot(x1 - x0, z1 - z0);
+      const steps = Math.max(2, Math.ceil(dist / 0.65));
+      for (let s = 1; s <= steps; s++) {
+        const t = s / steps;
+        if (this._isEnemySpotBlocked(x0 + (x1 - x0) * t, y, z0 + (z1 - z0) * t, r, colliders)) {
+          return false;
+        }
+      }
+      return true;
+    }
+
     _snapshotEnemyPositions() {
       const snap = new Map();
       if (!this.enemies || !this.enemies.enemies) return snap;
@@ -233,7 +422,6 @@
             continue;
           }
 
-          // Obsługa ramp (schody w klatkach, najazd warsztatowy, rampy Twierdzy i Kosmosu)
           if (c.isRamp) {
             let t = 0;
             if (c.rampAxis === 'x') {
@@ -245,32 +433,23 @@
               ? c.minY + t * (c.maxY - c.minY)
               : c.maxY - t * (c.maxY - c.minY);
 
-            if (c.openUnderneath && pos.y + enemyH <= rampY - 0.15) {
-              continue;
-            }
+            if (c.openUnderneath && pos.y + enemyH <= rampY - 0.15) continue;
             if (pos.y >= rampY - 0.95 && pos.y <= rampY + 0.55) {
               if (rampY > pos.y) pos.y = rampY;
               continue;
             }
-            if (c.openUnderneath) {
-              continue;
-            }
-            if (pos.y + stepH >= rampY) {
-              continue;
-            }
+            if (c.openUnderneath) continue;
+            if (pos.y + stepH >= rampY) continue;
           }
 
-          // Brak kolizji pionowej (podłoga poniżej stóp lub strop nad głową)
           if (pos.y + enemyH <= c.minY + 0.05) continue;
           if (pos.y >= c.maxY - 0.02) continue;
 
-          // Płynne wchodzenie na niskie stopnie (np. schody fontanny 0.35 m, krawężnik piaskownicy)
           if (c.maxY - pos.y <= stepH && c.maxY > pos.y) {
             pos.y = c.maxY;
             continue;
           }
 
-          // Wypchnięcie poziome wzdłuż najkrótszej osi penetracji (ściany, auta, kontenery, kioski, drzewa)
           const penL = (pos.x + r) - c.minX;
           const penR = c.maxX - (pos.x - r);
           const penF = (pos.z + r) - c.minZ;
@@ -279,21 +458,11 @@
           const minZPen = Math.min(penF, penB);
 
           if (minXPen < minZPen) {
-            if (penL < penR) {
-              pos.x = c.minX - r;
-              hitNX -= 1;
-            } else {
-              pos.x = c.maxX + r;
-              hitNX += 1;
-            }
+            if (penL < penR) { pos.x = c.minX - r; hitNX -= 1; }
+            else { pos.x = c.maxX + r; hitNX += 1; }
           } else {
-            if (penF < penB) {
-              pos.z = c.minZ - r;
-              hitNZ -= 1;
-            } else {
-              pos.z = c.maxZ + r;
-              hitNZ += 1;
-            }
+            if (penF < penB) { pos.z = c.minZ - r; hitNZ -= 1; }
+            else { pos.z = c.maxZ + r; hitNZ += 1; }
           }
           hit = true;
           iterHit = true;
@@ -304,142 +473,309 @@
       return { hit, hitNX, hitNZ };
     }
 
+    _pickFlowWaypoint(ex, ey, ez, r, colliders) {
+      if (!this.navGrid || !this.navFlow) return null;
+      // Pole przepływu działa na głównym poziomie podwórka (Y blisko 0)
+      if (ey < -1.6 || ey > 1.8) return null;
+
+      const g = this.navGrid;
+      const n = g.n;
+      const flow = this.navFlow;
+      const [gx, gz] = this._worldToNavCell(ex, ez);
+      const curDist = flow[gz * n + gx];
+      if (curDist === 0) return null;
+
+      let bestD = curDist >= 0 ? curDist : 99999;
+      let bestX = null;
+      let bestZ = null;
+
+      for (let dz = -1; dz <= 1; dz++) {
+        for (let dx = -1; dx <= 1; dx++) {
+          if (dx === 0 && dz === 0) continue;
+          const nx = gx + dx;
+          const nz = gz + dz;
+          if (nx < 0 || nx >= n || nz < 0 || nz >= n) continue;
+          const dVal = flow[nz * n + nx];
+          if (dVal < 0 || dVal >= bestD) continue;
+          const nwx = -g.half + (nx + 0.5) * g.cell;
+          const nwz = -g.half + (nz + 0.5) * g.cell;
+          if (this._isSegmentClearForEnemy(ex, ey, ez, nwx, nwz, r * 0.78, colliders)) {
+            bestD = dVal;
+            bestX = nwx;
+            bestZ = nwz;
+          }
+        }
+      }
+      return bestX !== null ? { x: bestX, z: bestZ } : null;
+    }
+
+    _pickVerticalTarget(e) {
+      const dy = this.player.pos.y - e.basePos.y;
+      if (Math.abs(dy) < 2.3) return null;
+
+      let bestPt = null;
+      let bestScore = Infinity;
+
+      // Jeśli gracz jest wyżej -> sprawdź skocznie i wejścia ramp na poziomie wroga
+      if (dy > 2.3) {
+        if (this.map.jumpPads) {
+          for (const jp of this.map.jumpPads) {
+            if (Math.abs(jp.y - e.basePos.y) < 1.5) {
+              const d = Math.hypot(jp.x - e.basePos.x, jp.z - e.basePos.z);
+              if (d < 48 && d < bestScore) {
+                bestScore = d;
+                bestPt = { x: jp.x, z: jp.z, isPad: true };
+              }
+            }
+          }
+        }
+        if (this.navGrid && this.navGrid.rampNodes) {
+          for (const r of this.navGrid.rampNodes) {
+            if (Math.abs(r.lowY - e.basePos.y) < 1.5 && r.highY > e.basePos.y + 1.0) {
+              const d = Math.hypot(r.lowX - e.basePos.x, r.lowZ - e.basePos.z);
+              if (d < 52 && d < bestScore) {
+                bestScore = d;
+                bestPt = { x: r.lowX, z: r.lowZ, isPad: false };
+              }
+            }
+          }
+        }
+      } else if (dy < -2.3 && this.navGrid && this.navGrid.rampNodes) {
+        // Gracz jest niżej (np. w piwnicy) -> szukaj górnego wejścia rampy w dół
+        for (const r of this.navGrid.rampNodes) {
+          if (Math.abs(r.highY - e.basePos.y) < 1.5 && r.lowY < e.basePos.y - 1.0) {
+            const d = Math.hypot(r.highX - e.basePos.x, r.highZ - e.basePos.z);
+            if (d < 52 && d < bestScore) {
+              bestScore = d;
+              bestPt = { x: r.highX, z: r.highZ, isPad: false };
+            }
+          }
+        }
+      }
+      return bestPt;
+    }
+
     _resolveEnemyCollisions(dt, prevSnap) {
       if (!this.map || !this.map.colliders || !this.enemies || !this.enemies.enemies) return;
+      this._updateNavFlowField(dt);
+
       const colliders = this.map.colliders;
       const list = this.enemies.enemies;
       const halfBound = ((this.map.mapSize || 160) * 0.5) - 1.2;
+      const isKosmos = this.currentMapId === 'kosmos';
+      const G = 26.0;
 
-      // 1. Rozwiązywanie kolizji każdego wroga z przeszkodami (z podkrokami przeciw przenikaniu cienkich ścian)
       for (let i = 0; i < list.length; i++) {
         const e = list[i];
         if (!e || !e.alive || !e.basePos) continue;
 
-        const r = Math.max(0.45, Math.min(1.05, (e.radius || 0.65) * 0.85));
+        const r = Math.max(0.45, Math.min(1.02, (e.radius || 0.65) * 0.84));
         const prev = prevSnap.get(e);
         const yOff = prev ? prev.yOff : (e.pos ? (e.pos.y - e.basePos.y) : 1.0);
+        e._cachedYOff = yOff;
 
-        const targetX = e.basePos.x;
-        const targetZ = e.basePos.z;
-        const startX = prev ? prev.x : targetX;
-        const startZ = prev ? prev.z : targetZ;
-        const moveX = targetX - startX;
-        const moveZ = targetZ - startZ;
-        const moveLen = Math.hypot(moveX, moveZ);
+        // 0. Lot wroga po wybiciu ze skoczni (paraboliczna trajektoria aż do lądowania)
+        if (e._aiAirVel) {
+          e._aiAirVel.y -= G * dt;
+          e.basePos.x = (prev ? prev.x : e.basePos.x) + e._aiAirVel.x * dt;
+          e.basePos.y = (prev ? prev.y : e.basePos.y) + e._aiAirVel.y * dt;
+          e.basePos.z = (prev ? prev.z : e.basePos.z) + e._aiAirVel.z * dt;
 
-        // Podkroki zapobiegają przeskoczeniu przez cienkie ściany (np. wiatę, płot boiska, auto)
+          const gY = this._findEnemyGroundY(e.basePos.x, e.basePos.y, e.basePos.z, colliders);
+          if (e._aiAirVel.y <= 0 && gY > -Infinity && e.basePos.y <= gY + 0.12) {
+            e.basePos.y = gY;
+            e._aiAirVel = null;
+          } else if (e.basePos.y < (this.map.voidY || -20)) {
+            e._aiAirVel = null;
+          }
+          continue;
+        }
+
+        const startX = prev ? prev.x : e.basePos.x;
+        const startY = prev ? prev.y : e.basePos.y;
+        const startZ = prev ? prev.z : e.basePos.z;
+        const rawDX = e.basePos.x - startX;
+        const rawDZ = e.basePos.z - startZ;
+        const rawSpeed = Math.hypot(rawDX, rawDZ);
+
+        // 1. Sprawdź czy wróg stanął na skoczni kierunkowej, gdy gracz jest wyżej (lub w pogoni)
+        if (this.map.jumpPads && this.player.pos.y - startY > 1.8) {
+          let launched = false;
+          for (const jp of this.map.jumpPads) {
+            if (Math.hypot(startX - jp.x, startZ - jp.z) < 1.65 && Math.abs(startY - jp.y) < 1.35) {
+              e._aiAirVel = new THREE.Vector3(jp.boostX || 0, jp.boostY || 18, jp.boostZ || 0);
+              e.basePos.set(jp.x, jp.y + 0.25, jp.z);
+              launched = true;
+              break;
+            }
+          }
+          if (launched) continue;
+        }
+
+        // 2. Wybór inteligentnego kierunku marszu (Flow Field + przejścia między piętrami + omijanie przeszkód)
+        const distToPlayer = Math.hypot(this.player.pos.x - startX, this.player.pos.z - startZ);
+        let desiredDX = rawDX;
+        let desiredDZ = rawDZ;
+
+        if (rawSpeed > 0.004 && distToPlayer > 2.4) {
+          // Zegarek wykrywający zaklinowanie (co 0.65 s sprawdza realny postęp)
+          e._stuckTimer = (e._stuckTimer || 0) + dt;
+          if (e._anchorX === undefined) { e._anchorX = startX; e._anchorZ = startZ; }
+          if (e._stuckTimer >= 0.65) {
+            const prog = Math.hypot(startX - e._anchorX, startZ - e._anchorZ);
+            e._anchorX = startX;
+            e._anchorZ = startZ;
+            e._stuckTimer = 0;
+            if (prog < 0.45 && distToPlayer > 3.6) {
+              e._steerBias = -(e._steerBias || 1);
+              // Wybierz najbardziej otwarty kierunek ucieczki z 8 azymutów
+              let bestA = 0, bestClear = -1;
+              for (let k = 0; k < 8; k++) {
+                const ang = k * (Math.PI / 4);
+                const cx = Math.cos(ang), cz = Math.sin(ang);
+                let cl = 0;
+                for (const dProbe of [1.2, 2.4, 3.6, 4.8]) {
+                  const px = startX + cx * dProbe;
+                  const pz = startZ + cz * dProbe;
+                  if (this._isEnemySpotBlocked(px, startY, pz, r, colliders)) break;
+                  if (isKosmos && !this._hasGroundNear(px, startY, pz, colliders)) break;
+                  cl = dProbe;
+                }
+                if (cl > bestClear) { bestClear = cl; bestA = ang; }
+              }
+              e._escapeDX = Math.cos(bestA);
+              e._escapeDZ = Math.sin(bestA);
+              e._escapeTimer = 1.15;
+            }
+          }
+
+          if (e._escapeTimer > 0) {
+            e._escapeTimer = Math.max(0, e._escapeTimer - dt);
+            desiredDX = e._escapeDX * rawSpeed;
+            desiredDZ = e._escapeDZ * rawSpeed;
+          } else {
+            // Czy bezpośrednia linia do gracza (na tym samym piętrze) jest czysta?
+            const sameFloor = Math.abs(this.player.pos.y - startY) < 2.2;
+            const directClear = sameFloor && distToPlayer < 14.0 &&
+              this._isSegmentClearForEnemy(startX, startY, startZ, this.player.pos.x, this.player.pos.z, r * 0.9, colliders);
+
+            if (!directClear) {
+              // Najpierw spróbuj globalnego Flow Field (idealnie obchodzi budynki, auta, płoty i pułapki)
+              let navGoal = this._pickFlowWaypoint(startX, startY, startZ, r, colliders);
+              if (!navGoal) {
+                // Jeśli wróg jest na piętrze / dachu / w piwnicy -> szukaj najbliższej rampy lub skoczni
+                navGoal = this._pickVerticalTarget(e);
+              }
+
+              const goalX = navGoal ? navGoal.x : this.player.pos.x;
+              const goalZ = navGoal ? navGoal.z : this.player.pos.z;
+              const gdx = goalX - startX;
+              const gdz = goalZ - startZ;
+              const gLen = Math.hypot(gdx, gdz) || 1;
+              const baseAng = Math.atan2(gdz, gdx);
+
+              // Lokalny wachlarz sond (whisker steering) dla płynnego omijania aut, słupów i skrzynek
+              const bias = e._steerBias || (e._steerBias = (i % 2 === 0 ? 1 : -1));
+              const candDegs = [0, 26, -26, 55, -55, 88, -88, 125, -125];
+              let bestScore = -1e9;
+              let bestDirX = gdx / gLen;
+              let bestDirZ = gdz / gLen;
+
+              for (let cIdx = 0; cIdx < candDegs.length; cIdx++) {
+                const deg = candDegs[cIdx];
+                const rad = baseAng + deg * (Math.PI / 180);
+                const cdx = Math.cos(rad);
+                const cdz = Math.sin(rad);
+
+                let clearDist = 0;
+                for (const dProbe of [1.1, 2.2, 3.4]) {
+                  const px = startX + cdx * dProbe;
+                  const pz = startZ + cdz * dProbe;
+                  if (this._isEnemySpotBlocked(px, startY, pz, r * 0.92, colliders)) break;
+                  if (isKosmos && !this._hasGroundNear(px, startY, pz, colliders)) break;
+                  clearDist = dProbe;
+                }
+                const align = Math.cos(deg * (Math.PI / 180));
+                const biasBonus = (deg * bias > 0) ? 0.22 : 0.0;
+                const score = clearDist * 2.1 + align * 2.6 + biasBonus;
+                if (score > bestScore) {
+                  bestScore = score;
+                  bestDirX = cdx;
+                  bestDirZ = cdz;
+                }
+              }
+
+              desiredDX = bestDirX * rawSpeed;
+              desiredDZ = bestDirZ * rawSpeed;
+            }
+          }
+        }
+
+        // 3. Zastosuj docelowy krok z podkrokami przeciw przenikaniu cienkich ścian
+        const moveLen = Math.hypot(desiredDX, desiredDZ);
         const steps = moveLen > 0.25 ? Math.min(4, Math.ceil(moveLen / 0.25)) : 1;
+        e.basePos.x = startX;
+        e.basePos.z = startZ;
+
         let hitAny = false;
         let sumNX = 0;
         let sumNZ = 0;
-
-        if (steps > 1) {
-          e.basePos.x = startX;
-          e.basePos.z = startZ;
-          for (let s = 0; s < steps; s++) {
-            e.basePos.x += moveX / steps;
-            e.basePos.z += moveZ / steps;
-            const res = this._resolveSingleEnemyAgainstColliders(e.basePos, r, colliders);
-            if (res.hit) {
-              hitAny = true;
-              sumNX += res.hitNX;
-              sumNZ += res.hitNZ;
-            }
-          }
-        } else {
+        for (let s = 0; s < steps; s++) {
+          e.basePos.x += desiredDX / steps;
+          e.basePos.z += desiredDZ / steps;
           const res = this._resolveSingleEnemyAgainstColliders(e.basePos, r, colliders);
-          hitAny = res.hit;
-          sumNX = res.hitNX;
-          sumNZ = res.hitNZ;
+          if (res.hit) {
+            hitAny = true;
+            sumNX += res.hitNX;
+            sumNZ += res.hitNZ;
+          }
         }
 
-        // Wyzeruj składową prędkości wbijającą się w przeszkodę
         if (hitAny && e.vel) {
           if (sumNX !== 0 && e.vel.x * sumNX < 0) e.vel.x = 0;
           if (sumNZ !== 0 && e.vel.z * sumNZ < 0) e.vel.z = 0;
         }
 
-        // 2. Inteligentne omijanie przeszkód (ześlizg wzdłuż aut, ścian i kontenerów)
-        if (hitAny && moveLen > 0.004) {
-          const nLen = Math.hypot(sumNX, sumNZ);
-          if (nLen > 0.001) {
-            const nx = sumNX / nLen;
-            const nz = sumNZ / nLen;
-            const tx1 = -nz, tz1 = nx;
-            const tx2 = nz, tz2 = -nx;
-
-            if (!e._avoidTimer || e._avoidTimer <= 0) {
-              // Sonduj lewą i prawą stronę przeszkody (1.8 m oraz 3.4 m), żeby wybrać wolną drogę
-              const clear1A = !this._isEnemySpotBlocked(e.basePos.x + tx1 * 1.8, e.basePos.y, e.basePos.z + tz1 * 1.8, r, colliders);
-              const clear1B = !this._isEnemySpotBlocked(e.basePos.x + tx1 * 3.4, e.basePos.y, e.basePos.z + tz1 * 3.4, r, colliders);
-              const clear2A = !this._isEnemySpotBlocked(e.basePos.x + tx2 * 1.8, e.basePos.y, e.basePos.z + tz2 * 1.8, r, colliders);
-              const clear2B = !this._isEnemySpotBlocked(e.basePos.x + tx2 * 3.4, e.basePos.y, e.basePos.z + tz2 * 3.4, r, colliders);
-
-              const toPX = this.player.pos.x - e.basePos.x;
-              const toPZ = this.player.pos.z - e.basePos.z;
-              const toPLen = Math.hypot(toPX, toPZ) || 1;
-              const align1 = (tx1 * toPX + tz1 * toPZ) / toPLen;
-              const align2 = (tx2 * toPX + tz2 * toPZ) / toPLen;
-
-              const score1 = align1 * 2.0 + (clear1A ? 3.5 : -4.0) + (clear1B ? 2.0 : -1.5);
-              const score2 = align2 * 2.0 + (clear2A ? 3.5 : -4.0) + (clear2B ? 2.0 : -1.5);
-
-              if (score1 >= score2) {
-                e._avoidTX = tx1; e._avoidTZ = tz1;
-              } else {
-                e._avoidTX = tx2; e._avoidTZ = tz2;
-              }
-            } else {
-              // Jeśli w czasie omijania wpadł w narożnik ściany w kierunku ślizgu — odwróć kierunek omijania
-              const dotSlide = (e._avoidTX || 0) * nx + (e._avoidTZ || 0) * nz;
-              if (dotSlide < -0.55) {
-                e._avoidTX = -(e._avoidTX || tx1);
-                e._avoidTZ = -(e._avoidTZ || tz1);
-              }
-            }
-            e._avoidTimer = 0.65;
+        // 4. Płynna grawitacja i trzymanie podłoża (zejście z ramp, fontanny, progów)
+        const groundY = this._findEnemyGroundY(e.basePos.x, e.basePos.y, e.basePos.z, colliders);
+        if (groundY > -Infinity) {
+          if (e.basePos.y > groundY + 0.08) {
+            e._aiFallVel = (e._aiFallVel || 0) + G * dt;
+            e.basePos.y = Math.max(groundY, e.basePos.y - e._aiFallVel * dt);
+          } else {
+            e.basePos.y = Math.max(e.basePos.y, groundY);
+            e._aiFallVel = 0;
           }
         }
 
-        if (e._avoidTimer > 0 && moveLen > 0.004) {
-          const toPX = this.player.pos.x - e.basePos.x;
-          const toPZ = this.player.pos.z - e.basePos.z;
-          const toPLen = Math.hypot(toPX, toPZ) || 1;
-          const directBlocked = this._isEnemySpotBlocked(
-            e.basePos.x + (toPX / toPLen) * 1.4,
-            e.basePos.y,
-            e.basePos.z + (toPZ / toPLen) * 1.4,
-            r,
-            colliders
-          );
-
-          // Gdy przed wrogiem droga do gracza jest już wolna, szybciej kończymy omijanie
-          e._avoidTimer = Math.max(0, e._avoidTimer - dt * (directBlocked ? 0.85 : 2.2));
-          const slideStep = Math.max(moveLen * 0.85, 3.6 * dt);
-          e.basePos.x += (e._avoidTX || 0) * slideStep;
-          e.basePos.z += (e._avoidTZ || 0) * slideStep;
-          this._resolveSingleEnemyAgainstColliders(e.basePos, r, colliders);
-        }
-
-        // Ograniczenie do zewnętrznych murów mapy (dla map z murami — Twierdza i Osiedle Beton)
-        if (this.currentMapId !== 'kosmos') {
+        // Ograniczenie do murów obwodowych (poza Kosmosem)
+        if (!isKosmos) {
           e.basePos.x = THREE.MathUtils.clamp(e.basePos.x, -halfBound, halfBound);
           e.basePos.z = THREE.MathUtils.clamp(e.basePos.z, -halfBound, halfBound);
         }
 
-        e._cachedYOff = yOff;
+        // Naturalny obrót sylwetki wroga w kierunku marszu, gdy obchodzi przeszkodę
+        const actDX = e.basePos.x - startX;
+        const actDZ = e.basePos.z - startZ;
+        if (e.mesh && Math.hypot(actDX, actDZ) > 0.02 && distToPlayer > 5.5) {
+          const moveYaw = Math.atan2(actDX, actDZ);
+          let diff = moveYaw - e.mesh.rotation.y;
+          while (diff > Math.PI) diff -= Math.PI * 2;
+          while (diff < -Math.PI) diff += Math.PI * 2;
+          e.mesh.rotation.y += diff * Math.min(1, dt * 8.0);
+        }
       }
 
-      // 3. Miękka separacja między samymi przeciwnikami (żeby się nie zlewały w jeden punkt)
+      // 5. Miękka separacja między przeciwnikami (nie zlewają się w jeden punkt)
       for (let i = 0; i < list.length; i++) {
         const a = list[i];
-        if (!a || !a.alive || !a.basePos) continue;
-        const rA = Math.max(0.45, Math.min(1.05, (a.radius || 0.65) * 0.85));
+        if (!a || !a.alive || !a.basePos || a._aiAirVel) continue;
+        const rA = Math.max(0.45, Math.min(1.02, (a.radius || 0.65) * 0.84));
         for (let j = i + 1; j < list.length; j++) {
           const b = list[j];
-          if (!b || !b.alive || !b.basePos) continue;
+          if (!b || !b.alive || !b.basePos || b._aiAirVel) continue;
           if (Math.abs(a.basePos.y - b.basePos.y) > 1.6) continue;
-          const rB = Math.max(0.45, Math.min(1.05, (b.radius || 0.65) * 0.85));
+          const rB = Math.max(0.45, Math.min(1.02, (b.radius || 0.65) * 0.84));
           const minDist = rA + rB;
           const dx = b.basePos.x - a.basePos.x;
           const dz = b.basePos.z - a.basePos.z;
@@ -457,13 +793,14 @@
         }
       }
 
-      // 4. Finalna korekta ścian po separacji oraz synchronizacja hitboxa (pos) i modelu 3D (mesh)
+      // 6. Finalna korekta kolizji po separacji + synchronizacja hitboxa i modelu 3D
       for (let i = 0; i < list.length; i++) {
         const e = list[i];
         if (!e || !e.alive || !e.basePos) continue;
-        const r = Math.max(0.45, Math.min(1.05, (e.radius || 0.65) * 0.85));
-        this._resolveSingleEnemyAgainstColliders(e.basePos, r, colliders);
-
+        if (!e._aiAirVel) {
+          const r = Math.max(0.45, Math.min(1.02, (e.radius || 0.65) * 0.84));
+          this._resolveSingleEnemyAgainstColliders(e.basePos, r, colliders);
+        }
         const yOff = typeof e._cachedYOff === 'number' ? e._cachedYOff : 1.0;
         if (e.pos) {
           e.pos.x = e.basePos.x;
@@ -763,6 +1100,7 @@
 
       // Zbierz wszystkie światła punktowe na nowej mapie i zastosuj aktualną moc z suwaka
       this._collectMapLights();
+      this._buildNavGrid();
       this.setLightStrength(this.lightStrength);
 
       this.physics.map = this.map;
