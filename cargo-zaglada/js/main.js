@@ -550,6 +550,9 @@
       this.enemies = new Quake.EnemyManager(this.scene, null, this.physics, this.particles, this.audio);
       this.bots = Quake.BotManager ? new Quake.BotManager(this.scene, null, this.physics, this.particles, this.audio) : null;
       this.skirmishLimit = 15;
+      this.thirdPerson = false;
+      this.localAvatarRig = null;
+      this.localAvatarColor = null;
 
       this._loadMap(this.currentMapId);
 
@@ -1832,6 +1835,67 @@
       if (this.audio && this.audio.playDash) this.audio.playDash();
     }
 
+
+    _ensureLocalAvatar() {
+      if (!Quake.PlayerModelFactory) return null;
+      const col = this.profile.color || '#38d4ff';
+      if (this.localAvatarRig && this.localAvatarColor !== col) {
+        this.scene.remove(this.localAvatarRig.root);
+        this.localAvatarRig = null;
+      }
+      if (!this.localAvatarRig) {
+        this.localAvatarRig = Quake.PlayerModelFactory.createCharacterRig(this.profile.nick, col, false);
+        this.localAvatarColor = col;
+        this.localAvatarRig.root.visible = false;
+        this.scene.add(this.localAvatarRig.root);
+      }
+      return this.localAvatarRig;
+    }
+
+    _toggleThirdPerson() {
+      this.thirdPerson = !this.thirdPerson;
+      const rig = this._ensureLocalAvatar();
+      if (rig) rig.root.visible = this.thirdPerson && this.player.alive;
+      if (this.weapons && this.weapons.weaponRoot) {
+        this.weapons.weaponRoot.visible = !this.thirdPerson;
+      }
+      this._showPickupToast(this.thirdPerson ? 'KAMERA: 3. OSOBA (EXO-RANGER) [V]' : 'KAMERA: 1. OSOBA (FPS) [V]', '#5ceeff');
+    }
+
+    _updateLocalAvatar(dt, time) {
+      if (!this.thirdPerson) {
+        if (this.localAvatarRig) this.localAvatarRig.root.visible = false;
+        if (this.weapons && this.weapons.weaponRoot) this.weapons.weaponRoot.visible = true;
+        return;
+      }
+      const rig = this._ensureLocalAvatar();
+      if (!rig) return;
+      rig.root.visible = this.isPlaying && this.player.alive;
+      if (this.weapons && this.weapons.weaponRoot) this.weapons.weaponRoot.visible = false;
+      if (!this.player.alive) return;
+
+      rig.root.position.copy(this.player.pos);
+      // Model patrzy w +Z, a kamera przy yaw=0 patrzy w -Z -> obrót o yaw + PI
+      rig.root.rotation.y = this.player.yaw + Math.PI;
+      if (rig.head) {
+        rig.head.rotation.x = THREE.MathUtils.clamp(-this.player.pitch * 0.55, -0.45, 0.45);
+      }
+
+      Quake.PlayerModelFactory.setHeldWeapon(rig, this.weapons ? this.weapons.currentSlot : 1);
+      const horizSpd = Math.hypot(this.player.vel.x, this.player.vel.z);
+      const speedNorm = Math.min(1.3, horizSpd / 9.0);
+      const airborne = !this.player.grounded;
+      const jetActive = airborne || this.player.dashActiveTimer > 0 || this.player.jumpPadTimer > 0;
+
+      Quake.PlayerModelFactory.animateRig(rig, dt, time, {
+        speedNorm,
+        walkPhase: this.player.walkBob * 0.78,
+        airborne,
+        jetActive,
+        hasQuad: this.player.quadTimer > 0
+      });
+    }
+
     _updateMovementBadge() {
       let el = document.getElementById('dash-speed-badge');
       if (!el) {
@@ -1857,7 +1921,7 @@
       el.style.display = this.isPlaying ? 'block' : 'none';
       const spd = Math.hypot(this.player.vel.x, this.player.vel.z);
       const pips = (this.player.dashCharges >= 1 ? '■' : '□') + ' ' + (this.player.dashCharges >= 2 ? '■' : '□');
-      el.textContent = `[Q] DASH: ${pips} | ${spd.toFixed(1)} m/s`;
+      el.textContent = `[V] ${this.thirdPerson ? '3.OS' : 'FPS'} | [Q] DASH: ${pips} | ${spd.toFixed(1)} m/s`;
       el.style.color = spd > 14.5 ? '#7ae582' : '#bfefff';
     }
 
@@ -2229,6 +2293,9 @@
         }
         if ((e.code === 'KeyQ' || e.code === 'KeyE') && !e.repeat && this.isPlaying && !this.paused && this.player.alive) {
           this._triggerDash();
+        }
+        if (e.code === 'KeyV' && !e.repeat && this.isPlaying && !this.paused) {
+          this._toggleThirdPerson();
         }
         if (['Digit1', 'Digit2', 'Digit3', 'Digit4', 'Digit5'].includes(e.code)) {
           const slot = Number(e.code.replace('Digit', ''));
@@ -2725,6 +2792,9 @@
       this._flashScreen(bypassArmor ? 'rgba(56, 160, 255, 0.42)' : 'rgba(210, 25, 10, 0.36)');
       this.chromaSpike = Math.min(1.0, this.chromaSpike + 0.85);
       this.hurtVignette = Math.min(1.0, this.hurtVignette + 0.78);
+      if (this.thirdPerson && this.localAvatarRig && Quake.PlayerModelFactory) {
+        Quake.PlayerModelFactory.triggerHit(this.localAvatarRig, this.player.armor > 0);
+      }
       if (!bypassArmor) {
         this._pushDamageDirection(sourcePos, sourceNameOrId, isNetworkPlayer);
       }
@@ -2808,14 +2878,6 @@
       } else if (this.mode === 'skirmish' && this.bots) {
         for (const b of this.bots.bots) {
           if (b.alive) list.push(b);
-        }
-      } else if (this.mode === 'skirmish' && this.bots) {
-        for (const b of this.bots.bots) {
-          if (!b.alive) continue;
-          ctx.fillStyle = b.colorHex;
-          ctx.beginPath();
-          ctx.arc((b.basePos.x + half) * scale, (b.basePos.z + half) * scale, 3.5, 0, Math.PI * 2);
-          ctx.fill();
         }
       } else if (this.mode === 'turniej') {
         this.remotePlayers.forEach((rp) => {
@@ -3016,6 +3078,14 @@
           if (!e.alive) continue;
           ctx.fillRect((e.basePos.x + half) * scale - 2, (e.basePos.z + half) * scale - 2, 4, 4);
         }
+      } else if (this.mode === 'skirmish' && this.bots) {
+        for (const b of this.bots.bots) {
+          if (!b.alive) continue;
+          ctx.fillStyle = b.colorHex;
+          ctx.beginPath();
+          ctx.arc((b.basePos.x + half) * scale, (b.basePos.z + half) * scale, 3.5, 0, Math.PI * 2);
+          ctx.fill();
+        }
       } else if (this.mode === 'turniej') {
         this.remotePlayers.forEach((rp) => {
           if (!rp.alive) return;
@@ -3096,6 +3166,9 @@
             if (fired) {
               const slotKick = (this.weapons.currentSlot === 2 || this.weapons.currentSlot === 3 || this.weapons.currentSlot === 4) ? 0.68 : 0.24;
               this.crosshairSpread = Math.min(1.0, this.crosshairSpread + slotKick);
+              if (this.thirdPerson && this.localAvatarRig && Quake.PlayerModelFactory) {
+                Quake.PlayerModelFactory.triggerMuzzle(this.localAvatarRig);
+              }
             }
           }
         }
@@ -3172,6 +3245,7 @@
       this._drawCombatOverlay(dt);
       this._updateFlashlightBadge();
       this._updateMovementBadge();
+      this._updateLocalAvatar(dt, elapsed);
       if (this.audio) {
         if (this.audio.updateListener) this.audio.updateListener(this.camera, dt);
         if (this.audio.setCombatIntensity) {
@@ -3327,10 +3401,31 @@
         this.player.jumpPadTimer = 0;
       }
 
-      this.camera.position.copy(this.player.pos).add(new THREE.Vector3(0, cfg.EYE_HEIGHT, 0));
+      const eyePos = this.player.pos.clone().add(new THREE.Vector3(0, cfg.EYE_HEIGHT, 0));
       this.camera.rotation.order = 'YXZ';
       this.camera.rotation.y = this.player.yaw;
       this.camera.rotation.x = this.player.pitch;
+
+      if (this.thirdPerson) {
+        const fwd = new THREE.Vector3(0, 0, -1).applyEuler(new THREE.Euler(this.player.pitch, this.player.yaw, 0, 'YXZ'));
+        const rightCam = new THREE.Vector3(Math.cos(this.player.yaw), 0, -Math.sin(this.player.yaw));
+        const desiredCam = eyePos.clone()
+          .addScaledVector(fwd, -3.65)
+          .addScaledVector(rightCam, 0.58)
+          .add(new THREE.Vector3(0, 0.45, 0));
+        const camDir = desiredCam.clone().sub(eyePos);
+        const camDist = camDir.length();
+        if (camDist > 0.1 && this.weapons && this.weapons._raycastWorld) {
+          camDir.divideScalar(camDist);
+          const probe = this.weapons._raycastWorld(eyePos, camDir, camDist);
+          const safeDist = probe.hit ? Math.max(0.65, probe.dist - 0.35) : camDist;
+          this.camera.position.copy(eyePos).addScaledVector(camDir, safeDist);
+        } else {
+          this.camera.position.copy(desiredCam);
+        }
+      } else {
+        this.camera.position.copy(eyePos);
+      }
     }
   }
 

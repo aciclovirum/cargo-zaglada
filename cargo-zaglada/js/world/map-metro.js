@@ -194,31 +194,30 @@
       this.matEscStep = new THREE.MeshStandardMaterial({ color: 0x323842, roughness: 0.55, metalness: 0.68 });
 
       // 1. HALA GŁÓWNA STACJI (TOROWISKA Y = -1.4, PERONY Y = 0.0, STROP Y = 11.2)
-      // Podłoga pod torowiskami na całej szerokości
-      this._addBox(0, -1.9, 0, 106, 1.0, 130, this.matTrackBed, 5.0);
+      // Ciągła płyta fundamentowa pod całą stacją i torowiskami (X: -53..+53, Z: -66..+66)
+      this._addBox(0, -1.9, 0, 106, 1.0, 132, this.matTrackBed, 5.0);
 
-      // Centralny peron wyspowy (X: -9..+9, Z: -56..+56, góra Y = 0.0)
-      this._addBox(0, -0.7, 0, 18.0, 1.4, 112.0, this.matPlatformTile, 4.0);
+      // Centralny peron wyspowy (X: -9..+9, Z: -58..+58, góra Y = 0.0 — łączy się na styk z łącznikami końcowymi!)
+      this._addBox(0, -0.7, 0, 18.0, 1.4, 116.0, this.matPlatformTile, 4.0);
       // Żółte linie bezpieczeństwa na obu krawędziach peronu
-      this._addVisualBox(-8.55, 0.02, 0, 0.42, 0.03, 111.0, this.matYellowSafety, 2.0);
-      this._addVisualBox( 8.55, 0.02, 0, 0.42, 0.03, 111.0, this.matYellowSafety, 2.0);
+      this._addVisualBox(-8.55, 0.02, 0, 0.42, 0.03, 115.0, this.matYellowSafety, 2.0);
+      this._addVisualBox( 8.55, 0.02, 0, 0.42, 0.03, 115.0, this.matYellowSafety, 2.0);
 
-      // Boczne perony zewnętrzne / galerie parteru (X: -34..-14.2 i +14.2..+34, góra Y = 0.0)
-      this._addBox(-24.1, -0.7, 0, 19.8, 1.4, 112.0, this.matPlatformTile, 4.0);
-      this._addBox( 24.1, -0.7, 0, 19.8, 1.4, 112.0, this.matPlatformTile, 4.0);
-      this._addVisualBox(-14.6, 0.02, 0, 0.38, 0.03, 111.0, this.matYellowSafety, 2.0);
-      this._addVisualBox( 14.6, 0.02, 0, 0.38, 0.03, 111.0, this.matYellowSafety, 2.0);
+      // Boczne perony zewnętrzne / galerie parteru (X: -34.2..-14.2 i +14.2..+34.2, Z: -58..+58, góra Y = 0.0)
+      this._addBox(-24.2, -0.7, 0, 20.0, 1.4, 116.0, this.matPlatformTile, 4.0);
+      this._addBox( 24.2, -0.7, 0, 20.0, 1.4, 116.0, this.matPlatformTile, 4.0);
+      this._addVisualBox(-14.6, 0.02, 0, 0.38, 0.03, 115.0, this.matYellowSafety, 2.0);
+      this._addVisualBox( 14.6, 0.02, 0, 0.38, 0.03, 115.0, this.matYellowSafety, 2.0);
 
-      // Rampy techniczne na krańcach obu torowisk (Z = ±54..±61), żeby zawsze można było wyjść z torów!
+      // Pełne łączniki na końcach torowisk za peronem (X: -34.2..+34.2, Z: -65.5..-58.0 oraz +58.0..+65.5 — ZERO szczelin!)
+      this._addBox(0, -0.7, -61.75, 68.4, 1.4, 7.5, this.matConcrete, 4.5);
+      this._addBox(0, -0.7,  61.75, 68.4, 1.4, 7.5, this.matConcrete, 4.5);
+
+      // Rampy techniczne na pełną szerokość obu torowisk (5.2 m, Z: ±51.0..±58.0) wyprowadzające płynnie z Y=-1.4 na Y=0.0!
       for (const tx of [-11.6, 11.6]) {
-        this._addRampZ(tx, -1.4, 0.0, -58.5, 4.8, 5.5, 1, this.matMetal);
-        this._addRampZ(tx, -1.4, 0.0,  58.5, 4.8, 5.5, -1, this.matMetal);
-        this._addBox(tx, -0.7, -63.0, 5.2, 1.4, 4.0, this.matConcrete, 3.0);
-        this._addBox(tx, -0.7,  63.0, 5.2, 1.4, 4.0, this.matConcrete, 3.0);
+        this._addRampZ(tx, -1.4, 0.0, -54.5, 5.2, 7.0, -1, this.matMetal, false);
+        this._addRampZ(tx, -1.4, 0.0,  54.5, 5.2, 7.0,  1, this.matMetal, false);
       }
-      // Łączniki na końcach torowisk za peronem (Z = ±61..±65)
-      this._addBox(0, -0.7, -61.5, 68.0, 1.4, 7.0, this.matConcrete, 4.5);
-      this._addBox(0, -0.7,  61.5, 68.0, 1.4, 7.0, this.matConcrete, 4.5);
 
       // 2. SZYNY KOLEJOWE, PODKŁADY I ISKRZĄCA TRZECIA SZYNA
       this._buildRailTracks();
@@ -286,8 +285,8 @@
 
     _buildRailTracks() {
       const sleeperGeo = new THREE.BoxGeometry(2.8, 0.14, 0.34);
-      const railGeo = new THREE.BoxGeometry(0.11, 0.14, 114.0);
-      const thirdRailGeo = new THREE.BoxGeometry(0.16, 0.18, 112.0);
+      const railGeo = new THREE.BoxGeometry(0.11, 0.14, 102.0);
+      const thirdRailGeo = new THREE.BoxGeometry(0.16, 0.18, 100.0);
       const sparkMat = new THREE.MeshBasicMaterial({ color: 0x66e8ff });
 
       for (const tx of [-11.4, 11.4]) {
@@ -300,7 +299,7 @@
         this.group.add(rL, rR, r3);
 
         // Podkłady kolejowe co 2.2 m
-        for (let z = -54; z <= 54; z += 2.2) {
+        for (let z = -50; z <= 50; z += 2.2) {
           const sl = new THREE.Mesh(sleeperGeo, this.matConcrete);
           sl.position.set(tx, -1.37, z);
           this.group.add(sl);
@@ -517,8 +516,8 @@
           this._addBox(wx, 7.5, gz, 3.0, 7.4, 7.0, this.matConcrete, 4.0);
         }
 
-        // Podłoga, strop (niski, 4.4 m) i zewnętrzna ściana tunelu serwisowego (X: ±37..±51)
-        this._addBox(sx * 44.0, -0.5, 0, 14.0, 1.0, 108.0, this.matConcrete, 4.0);
+        // Ciągła podłoga tunelu serwisowego I WSZYSTKICH 3 PRZEJŚĆ MIĘDZY ŚCIANAMI (X: ±33.5..±52.0, Z: -54..+54, góra Y=0.0!)
+        this._addBox(sx * 42.75, -0.7, 0, 18.5, 1.4, 108.0, this.matConcrete, 4.0);
         this._addBox(sx * 44.0,  4.8, 0, 14.0, 1.2, 108.0, this.matConcrete, 4.0);
         this._addBox(sx * 51.5,  2.2, 0,  1.2, 6.5, 110.0, this.matConcrete, 4.0);
         this._addBox(sx * 44.0,  2.2, -53.5, 15.0, 6.5, 1.2, this.matConcrete, 4.0);
@@ -661,6 +660,19 @@
 
     _addRampZ(centerX, yLow, yHigh, centerZ, width, length, dir, mat, openUnderneath = false) {
       const h = yHigh - yLow;
+      if (!openUnderneath) {
+        const shape = new THREE.Shape();
+        shape.moveTo(-length / 2, 0);
+        shape.lineTo(length / 2, 0);
+        shape.lineTo(dir > 0 ? length / 2 : -length / 2, h);
+        shape.closePath();
+        const wedgeGeo = new THREE.ExtrudeGeometry(shape, { depth: width, bevelEnabled: false });
+        wedgeGeo.rotateY(-Math.PI / 2);
+        const wedge = new THREE.Mesh(wedgeGeo, this.matConcrete);
+        wedge.position.set(centerX + width / 2, yLow, centerZ);
+        wedge.receiveShadow = true;
+        this.group.add(wedge);
+      }
       const angle = Math.atan2(h, length);
       const hyp = Math.hypot(length, h);
       const deckH = openUnderneath ? 0.34 : 0.20;
