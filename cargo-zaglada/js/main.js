@@ -462,6 +462,10 @@
 
       const savedLight = parseFloat(localStorage.getItem('cargo_light_strength'));
       this.lightStrength = Number.isFinite(savedLight) ? THREE.MathUtils.clamp(savedLight, 0.10, 2.00) : 0.85;
+      const savedPreload = localStorage.getItem('cargo_preload_effects');
+      this.preloadEffects = (savedPreload === null) ? true : (savedPreload === 'true');
+      this._warmupRunning = false;
+      this._warmedMaps = new Set();
 
       this.scene = new THREE.Scene();
       this.scene.fog = new THREE.FogExp2(0x1f0d09, 0.014);
@@ -1462,6 +1466,9 @@
           this.bloomPass = bloomPass;
           this._applyQuality(this.currentQuality);
         }
+        if (this.preloadEffects) {
+          setTimeout(() => this._warmupEffects(false), 120);
+        }
       } catch (err) {
         console.warn('Tryb HDR Bloom niedostępny, używam standardowego renderera:', err);
         this.composer = null;
@@ -2300,13 +2307,22 @@
                 <span>Medale bojowe i Combo na ekranie</span>
                 <input type="checkbox" id="opt-medals" ${this.progression.options.medalsEnabled ? 'checked' : ''} />
               </label>
+              <label class="cz-toggle-row" title="Wczytuje shadery wybuchów, rakiet i dymu wcześniej, żeby uniknąć przycięcia przy 1. strzale">
+                <span>Wstępne wczytywanie efektów (bez lagów)</span>
+                <input type="checkbox" id="opt-preload" ${this.preloadEffects ? 'checked' : ''} />
+              </label>
               <div class="form-row" style="margin:2px 0 0;">
                 <label for="select-skin" style="font-size:12px;">Skórka broni (wszystkie tryby):</label>
                 <select id="select-skin"></select>
               </div>
-              <button type="button" id="btn-profile" class="cz-prof-btn" style="width:100%;margin-top:2px;border-color:#ffd238;color:#ffd238;">
-                🏆 PROFIL, REKORDY I SKÓRKI
-              </button>
+              <div style="display:flex; gap:6px; margin-top:2px;">
+                <button type="button" id="btn-profile" class="cz-prof-btn" style="flex:1;border-color:#ffd238;color:#ffd238;">
+                  🏆 PROFIL I REKORDY
+                </button>
+                <button type="button" id="btn-warmup" class="cz-prof-btn" style="border-color:#5ceeff;color:#5ceeff;" title="Ręcznie skompiluj shadery i efekty na GPU">
+                  ⚡ WCZYTAJ EFEKTY
+                </button>
+              </div>
             `;
             musRow.insertAdjacentElement('afterend', optBox);
 
@@ -2318,6 +2334,18 @@
             document.getElementById('opt-medals').addEventListener('change', (e) => {
               this.progression.setOption('medalsEnabled', Boolean(e.target.checked));
             });
+            const optPreload = document.getElementById('opt-preload');
+            if (optPreload) {
+              optPreload.addEventListener('change', (e) => {
+                this.preloadEffects = Boolean(e.target.checked);
+                try { localStorage.setItem('cargo_preload_effects', String(this.preloadEffects)); } catch (err) {}
+                if (this.preloadEffects) this._warmupEffects(true);
+              });
+            }
+            const btnWarmup = document.getElementById('btn-warmup');
+            if (btnWarmup) {
+              btnWarmup.addEventListener('click', () => this._warmupEffects(true));
+            }
             document.getElementById('select-skin').addEventListener('change', (e) => {
               const sid = e.target.value;
               if (this.progression.isSkinUnlocked(sid)) {
@@ -2335,6 +2363,354 @@
             });
           }
         }
+      }
+
+      // 5. Rozszerz i przebuduj okno menu na szeroki układ 3-kolumnowy bez paska przewijania!
+      this._upgradeMenuLayout();
+    }
+
+    // =========================================================
+    // SZEROKIE OKNO MENU (3 KOLUMNY — BEZ PASKA PRZEWIJANIA)
+    // =========================================================
+    _upgradeMenuLayout() {
+      const menu = document.getElementById('main-menu');
+      if (!menu || document.getElementById('cz-menu-grid')) return;
+
+      if (!document.getElementById('cz-wide-menu-css')) {
+        const st = document.createElement('style');
+        st.id = 'cz-wide-menu-css';
+        st.textContent = `
+          #main-menu {
+            padding: 14px !important;
+            overflow-y: auto !important;
+          }
+          #main-menu > .cz-wide-card {
+            width: min(1160px, 96vw) !important;
+            max-width: 1180px !important;
+            max-height: 94vh !important;
+            padding: 16px 22px 14px !important;
+            overflow-y: auto !important;
+            box-sizing: border-box !important;
+            display: flex !important;
+            flex-direction: column !important;
+            gap: 10px !important;
+          }
+          #main-menu .cz-wide-card h1 {
+            margin: 0 0 2px !important;
+            font-size: 28px !important;
+            line-height: 1.1 !important;
+            text-align: center !important;
+          }
+          #main-menu .cz-wide-card > p,
+          #main-menu .cz-wide-card .subtitle {
+            margin: 0 0 4px !important;
+            text-align: center !important;
+            font-size: 13px !important;
+          }
+          #cz-menu-grid {
+            display: grid;
+            grid-template-columns: 1.02fr 1.18fr 0.96fr;
+            gap: 14px;
+            align-items: start;
+            width: 100%;
+          }
+          @media (max-width: 980px) {
+            #cz-menu-grid { grid-template-columns: 1fr 1fr; }
+          }
+          @media (max-width: 680px) {
+            #cz-menu-grid { grid-template-columns: 1fr; }
+          }
+          .cz-menu-col {
+            background: rgba(10, 15, 24, 0.64);
+            border: 1px solid rgba(120, 155, 195, 0.24);
+            border-radius: 8px;
+            padding: 12px 14px;
+            display: flex;
+            flex-direction: column;
+            gap: 8px;
+            min-width: 0;
+          }
+          .cz-col-hdr {
+            font-family: monospace, sans-serif;
+            font-size: 12px;
+            font-weight: 900;
+            letter-spacing: 1.4px;
+            color: #ffaa38;
+            border-bottom: 1px solid rgba(255, 170, 56, 0.28);
+            padding-bottom: 5px;
+            margin-bottom: 2px;
+          }
+          .cz-menu-col .form-row {
+            margin: 0 !important;
+            display: flex;
+            flex-direction: column;
+            gap: 3px;
+          }
+          .cz-menu-col label {
+            font-size: 12px !important;
+            margin: 0 !important;
+          }
+          .cz-menu-col input[type="text"],
+          .cz-menu-col select {
+            width: 100% !important;
+            box-sizing: border-box !important;
+            padding: 6px 8px !important;
+            font-size: 13px !important;
+          }
+          .cz-menu-col input[type="range"] {
+            width: 100% !important;
+            margin: 2px 0 !important;
+          }
+          .cz-menu-col button {
+            width: 100% !important;
+            margin: 0 !important;
+            padding: 9px 12px !important;
+            font-size: 13px !important;
+            box-sizing: border-box !important;
+          }
+          #cz-menu-grid #map-desc {
+            font-size: 11.5px !important;
+            line-height: 1.38 !important;
+            margin: 2px 0 !important;
+            padding: 7px 9px !important;
+            background: rgba(6, 10, 18, 0.55);
+            border-radius: 5px;
+            border-left: 3px solid #ff9922;
+          }
+          #cz-menu-grid #color-picker {
+            display: flex !important;
+            flex-wrap: wrap !important;
+            gap: 6px !important;
+            margin: 2px 0 !important;
+          }
+          #cz-menu-grid .cz-opt-panel {
+            margin-top: 2px !important;
+            padding: 8px 10px !important;
+            gap: 6px !important;
+          }
+          #cz-menu-grid .cz-toggle-row {
+            font-size: 12px !important;
+          }
+          #cz-menu-grid #net-status {
+            font-size: 11.5px !important;
+            margin: 2px 0 0 !important;
+            padding: 6px 8px !important;
+            border-radius: 4px;
+            background: rgba(6, 10, 18, 0.52);
+            text-align: center;
+          }
+          .cz-btn-pair {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 8px;
+          }
+          .cz-keys-strip {
+            display: flex;
+            flex-wrap: wrap;
+            justify-content: center;
+            gap: 10px 16px;
+            padding: 7px 12px;
+            background: rgba(8, 12, 20, 0.62);
+            border: 1px solid rgba(100, 130, 165, 0.22);
+            border-radius: 6px;
+            font-family: monospace, sans-serif;
+            font-size: 11.5px;
+            color: #b7c8dd;
+          }
+          .cz-keys-strip b { color: #5ceeff; }
+
+          #cz-preload-overlay {
+            position: fixed; inset: 0; background: rgba(5, 9, 16, 0.84); backdrop-filter: blur(4px);
+            display: none; align-items: center; justify-content: center; z-index: 200;
+            font-family: monospace, sans-serif; color: #e8f1fc;
+          }
+          #cz-preload-overlay.open { display: flex; }
+          .cz-preload-box {
+            width: min(440px, 90vw); background: #0f1624; border: 2px solid #5ceeff;
+            border-radius: 10px; padding: 20px 24px; text-align: center;
+            box-shadow: 0 0 32px rgba(92, 238, 255, 0.28);
+          }
+          .cz-preload-title { font-size: 16px; font-weight: 900; color: #5ceeff; letter-spacing: 1.4px; margin-bottom: 6px; }
+          .cz-preload-step { font-size: 12px; color: #b9cbe0; margin-bottom: 12px; min-height: 18px; }
+          .cz-preload-bar { width: 100%; height: 11px; background: #1a2436; border-radius: 6px; overflow: hidden; }
+          .cz-preload-fill { height: 100%; width: 0%; background: linear-gradient(90deg, #38a6ff, #66ff99); transition: width 0.12s ease; }
+        `;
+        document.head.appendChild(st);
+      }
+
+      // Znajdź główną kartę wewnątrz #main-menu
+      const card = (menu.children.length === 1 && menu.firstElementChild.tagName === 'DIV')
+        ? menu.firstElementChild
+        : menu;
+      card.classList.add('cz-wide-card');
+
+      // Pomocnik bezpiecznie odnajdujący kontener (.form-row lub sam element), pilnując by nie przenieść całej karty
+      const grabNode = (id) => {
+        const el = document.getElementById(id);
+        if (!el) return null;
+        const row = el.closest('.form-row');
+        if (row && row !== card && row !== menu && !row.contains(card)) {
+          // Nie przenoś całego #cz-opt-panel, gdy szukamy select-skin w jego wnętrzu
+          if (id !== 'select-skin' || !row.closest('#cz-opt-panel')) return row;
+        }
+        return el;
+      };
+
+      const grid = document.createElement('div');
+      grid.id = 'cz-menu-grid';
+
+      const col1 = document.createElement('div');
+      col1.className = 'cz-menu-col';
+      col1.innerHTML = '<div class="cz-col-hdr">1. PROFIL I ARENA</div>';
+
+      const col2 = document.createElement('div');
+      col2.className = 'cz-menu-col';
+      col2.innerHTML = '<div class="cz-col-hdr">2. GRAFIKA, AUDIO I OPCJE</div>';
+
+      const col3 = document.createElement('div');
+      col3.className = 'cz-menu-col';
+      col3.innerHTML = '<div class="cz-col-hdr">3. START GRY I TURNIEJ</div>';
+
+      grid.append(col1, col2, col3);
+
+      // Kolumna 1: Profil gracza i wybór areny
+      for (const id of ['input-nick', 'color-picker', 'select-map', 'map-desc']) {
+        const n = grabNode(id);
+        if (n && n !== card && n !== menu) col1.appendChild(n);
+      }
+
+      // Kolumna 2: Grafika, czułość, światło, dźwięk i panel opcjonalnych trybów
+      for (const id of ['select-quality', 'input-sens', 'input-light', 'input-sfx', 'input-music', 'cz-opt-panel']) {
+        const n = grabNode(id);
+        if (n && n !== card && n !== menu) col2.appendChild(n);
+      }
+
+      // Kolumna 3: Przyciski startowe i ustawienia pokoju Turnieju P2P
+      for (const id of ['btn-resume', 'btn-solo', 'btn-skirmish', 'input-room', 'select-limit']) {
+        const n = grabNode(id);
+        if (n && n !== card && n !== menu) col3.appendChild(n);
+      }
+      const btnHost = document.getElementById('btn-host');
+      const btnJoin = document.getElementById('btn-join');
+      if (btnHost || btnJoin) {
+        const pair = document.createElement('div');
+        pair.className = 'cz-btn-pair';
+        if (btnHost) pair.appendChild(btnHost);
+        if (btnJoin) pair.appendChild(btnJoin);
+        col3.appendChild(pair);
+      }
+      const netStatus = document.getElementById('net-status');
+      if (netStatus && netStatus !== card) col3.appendChild(netStatus);
+
+      // Wstaw siatkę pod nagłówkiem/tytułem, a puste stare kontenery ukryj
+      const firstHeader = card.querySelector('h1, .menu-title, header');
+      if (firstHeader && firstHeader.nextElementSibling && firstHeader.nextElementSibling.tagName === 'P') {
+        firstHeader.nextElementSibling.insertAdjacentElement('afterend', grid);
+      } else if (firstHeader) {
+        firstHeader.insertAdjacentElement('afterend', grid);
+      } else {
+        card.appendChild(grid);
+      }
+
+      // Pasek szybkiego podglądu sterowania u dołu karty menu
+      const keysStrip = document.createElement('div');
+      keysStrip.className = 'cz-keys-strip';
+      keysStrip.innerHTML = `
+        <span><b>WASD</b> Ruch</span>
+        <span><b>LPM</b> Ogień</span>
+        <span><b>PPM</b> Alt-Fire / Zoom</span>
+        <span><b>Q / E</b> Dash</span>
+        <span><b>Spacja</b> Skok / Bunny-Hop</span>
+        <span><b>F</b> Latarka</span>
+        <span><b>V</b> Kamera 1./3. os.</span>
+        <span><b>1–5</b> Bronie</span>
+        <span><b>Tab</b> Tabela</span>
+      `;
+      grid.insertAdjacentElement('afterend', keysStrip);
+
+      // Ukryj pozostałe puste kontenery (stare sekcje po przeniesieniu elementów)
+      Array.from(card.children).forEach((ch) => {
+        if (ch === grid || ch === keysStrip || ch === firstHeader) return;
+        if (ch.tagName === 'P' && ch.textContent.trim().length > 0) return;
+        if (ch.tagName === 'H1' || ch.tagName === 'H2' || ch.tagName === 'HEADER') return;
+        if (!ch.querySelector('input, select, button, canvas') && ch.textContent.trim().length < 28) {
+          ch.style.display = 'none';
+        }
+      });
+    }
+
+    // =========================================================
+    // WSTĘPNE WCZYTYWANIE EFEKTÓW I KOMPILACJA SHADERÓW GPU (ZERO LAGÓW PRZY 1. RAKIECIE!)
+    // =========================================================
+    async _warmupEffects(force = false) {
+      if (this._warmupRunning) return;
+      if (!force && !this.preloadEffects) return;
+      this._warmupRunning = true;
+
+      let ov = document.getElementById('cz-preload-overlay');
+      if (!ov) {
+        ov = document.createElement('div');
+        ov.id = 'cz-preload-overlay';
+        ov.innerHTML = `
+          <div class="cz-preload-box">
+            <div class="cz-preload-title">WCZYTYWANIE EFEKTÓW I SHADERÓW GPU</div>
+            <div class="cz-preload-step" id="cz-preload-step">Przygotowanie zasobów...</div>
+            <div class="cz-preload-bar"><div class="cz-preload-fill" id="cz-preload-fill"></div></div>
+          </div>
+        `;
+        document.body.appendChild(ov);
+      }
+      const stepEl = ov.querySelector('#cz-preload-step');
+      const fillEl = ov.querySelector('#cz-preload-fill');
+      const setProg = (pct, txt) => {
+        if (fillEl) fillEl.style.width = pct + '%';
+        if (stepEl) stepEl.textContent = txt;
+      };
+      const nextFrame = () => new Promise((r) => requestAnimationFrame(() => setTimeout(r, 16)));
+
+      ov.classList.add('open');
+      setProg(12, '1/4 — Generowanie tekstur rakiet, osmaleń i dymu...');
+      await nextFrame();
+
+      try {
+        // Krok 1: Tekstury proceduralne broni, rakiet, decali, dymu i krwi
+        if (this.weapons && this.weapons.warmupTextures) this.weapons.warmupTextures();
+        this._getBloodDecalTexture();
+
+        setProg(42, '2/4 — Rozgrzewanie cząsteczek, wybuchów i wiązek...');
+        await nextFrame();
+
+        // Krok 2: Kompilacja shaderów cząsteczek i wybuchów
+        if (this.particles && this.particles.warmup) {
+          this.particles.warmup(this.renderer, this.camera);
+        }
+
+        setProg(72, '3/4 — Kompilacja shaderów broni, rakiet i świateł PBR...');
+        await nextFrame();
+
+        // Krok 3: Kompilacja shaderów wszystkich broni, pocisków, łusek i decali
+        if (this.weapons && this.weapons.warmupShaders) {
+          this.weapons.warmupShaders(this.renderer);
+        }
+
+        setProg(92, '4/4 — Rozgrzewanie potoku HDR Bloom i filtra ekranu...');
+        await nextFrame();
+
+        // Krok 4: Jedna pełna klatka przez EffectComposer (kompiluje UnrealBloomPass + ShaderPass)
+        if (this.composer && this.bloomEnabled) {
+          this.composer.render(0.016);
+        } else {
+          this.renderer.render(this.scene, this.camera);
+        }
+        this._warmedMaps.add(this.currentMapId);
+
+        setProg(100, 'Gotowe! Efekty bojowe załadowane.');
+        await new Promise((r) => setTimeout(r, 180));
+      } catch (err) {
+        console.warn('Błąd podczas wstępnego wczytywania efektów:', err);
+      } finally {
+        ov.classList.remove('open');
+        this._warmupRunning = false;
       }
     }
 
@@ -2556,6 +2932,9 @@
         this._updateMapDesc(selectedId);
         this._loadMap(selectedId);
         this._respawnPlayer();
+        if (this.preloadEffects && !this._warmedMaps.has(selectedId)) {
+          setTimeout(() => this._warmupEffects(false), 80);
+        }
       });
 
       document.getElementById('input-sens').addEventListener('input', (e) => {

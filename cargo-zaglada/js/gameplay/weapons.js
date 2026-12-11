@@ -184,6 +184,34 @@
       }
     }
 
+    warmup(renderer, camera) {
+      if (!renderer || !camera) return;
+      const tmp = new THREE.Group();
+      const fwd = new THREE.Vector3(0, 0, -1).applyQuaternion(camera.quaternion);
+      tmp.position.copy(camera.position).addScaledVector(fwd, 4.0);
+      tmp.scale.setScalar(0.001);
+
+      const mats = [];
+      const addDummy = (geo, mat) => {
+        mats.push(mat);
+        tmp.add(new THREE.Mesh(geo, mat));
+      };
+
+      addDummy(this._geoSpark, new THREE.MeshBasicMaterial({ color: 0xffaa33, transparent: true, opacity: 0.9, blending: THREE.AdditiveBlending, depthWrite: false }));
+      addDummy(this._geoBeam, new THREE.MeshBasicMaterial({ color: 0x44f0ff, transparent: true, opacity: 0.9, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, depthWrite: false }));
+      addDummy(this._geoSphere, new THREE.MeshBasicMaterial({ color: 0xff5511, transparent: true, opacity: 0.9, blending: THREE.AdditiveBlending, depthWrite: false }));
+      addDummy(this._geoRing, new THREE.MeshBasicMaterial({ color: 0xffbb55, transparent: true, opacity: 0.9, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, depthWrite: false }));
+
+      const smMat = new THREE.SpriteMaterial({ map: this._smokeTex, color: 0x3a3634, transparent: true, opacity: 0.5, depthWrite: false });
+      mats.push(smMat);
+      tmp.add(new THREE.Sprite(smMat));
+
+      this.scene.add(tmp);
+      try { renderer.compile(this.scene, camera); } catch (e) {}
+      this.scene.remove(tmp);
+      mats.forEach((m) => m.dispose());
+    }
+
     update(dt) {
       // Iskry i dym
       for (let i = this.particles.length - 1; i >= 0; i--) {
@@ -788,7 +816,7 @@
       this.camera.add(this.muzzleLight);
       this.muzzleLightTimer = 0;
 
-      // Pula 4 dynamicznych świateł wybuchów (brak przycięć przy eksplozjach)
+      // Pula 4 dynamicznych świateł wybuchów + 3 stałych świateł rakiet (ZERO rekompilacji shaderów PBR podczas lotu rakiety!)
       this.blastLights = [];
       for (let i = 0; i < 4; i++) {
         const l = new THREE.PointLight(0xff6622, 0, 22);
@@ -797,6 +825,14 @@
         this.blastLights.push({ light: l, life: 0, maxLife: 0.35, baseInt: 4.5 });
       }
       this._blastLightCursor = 0;
+
+      this.rocketLights = [];
+      for (let i = 0; i < 3; i++) {
+        const rl = new THREE.PointLight(0xff7722, 0, 14);
+        rl.position.set(0, -500, 0);
+        this.scene.add(rl);
+        this.rocketLights.push({ light: rl, owner: null });
+      }
 
       // Fizyka bezwładności broni (mouse sway, strafe tilt, jump inertia, recoil, switch)
       this.prevCamYaw = 0;
@@ -826,11 +862,30 @@
       this.smokePuffs = [];
       this.railHelixes = [];
 
-      // Współdzielone geometrie efektów
+      // Współdzielone geometrie i materiały pocisków oraz efektów (brak alokacji i zacięć przy pierwszym strzale!)
       this._geoBrassShell = new THREE.CylinderGeometry(0.011, 0.011, 0.052, 6);
       this._geoShotShell = new THREE.CylinderGeometry(0.017, 0.017, 0.068, 8);
       this._matBrass = new THREE.MeshStandardMaterial({ color: 0xe6b840, roughness: 0.25, metalness: 0.92 });
       this._matRedShell = new THREE.MeshStandardMaterial({ color: 0xb8241c, roughness: 0.45, metalness: 0.25 });
+
+      this._geoRocketBody = new THREE.CylinderGeometry(0.068, 0.068, 0.46, 8);
+      this._geoRocketBody.rotateX(Math.PI / 2);
+      this._geoRocketTip = new THREE.ConeGeometry(0.068, 0.18, 8);
+      this._geoRocketTip.rotateX(Math.PI / 2);
+      this._geoRocketThruster = new THREE.ConeGeometry(0.085, 0.34, 8);
+      this._geoRocketThruster.rotateX(-Math.PI / 2);
+      this._geoRocketFin = new THREE.BoxGeometry(0.015, 0.18, 0.14);
+      this._geoGrenade = new THREE.SphereGeometry(0.13, 10, 8);
+      this._geoPlasmaCore = new THREE.SphereGeometry(0.11, 10, 8);
+      this._geoPlasmaHalo = new THREE.SphereGeometry(0.21, 10, 8);
+      this._geoPlasmaRing = new THREE.TorusGeometry(0.18, 0.018, 6, 14);
+      this._geoShockRing = new THREE.RingGeometry(0.68, 1.0, 20);
+      this._geoDecalPlane = new THREE.PlaneGeometry(1, 1);
+
+      this._matRocketTip = new THREE.MeshStandardMaterial({ color: 0xcc281e, roughness: 0.4, metalness: 0.5 });
+      this._matRocketThruster = new THREE.MeshBasicMaterial({ color: 0xffaa28, transparent: true, opacity: 0.92 });
+      this._matGrenade = new THREE.MeshStandardMaterial({ color: 0xff9922, emissive: new THREE.Color(0xff5500), emissiveIntensity: 0.9, roughness: 0.3 });
+      this._matPlasmaWhite = new THREE.MeshBasicMaterial({ color: 0xffffff });
 
       // Zbuduj szczegółowe modele 3D dla wszystkich 5 slotów (dopasowane automatycznie do config.js!)
       this.models = {};
@@ -1936,10 +1991,7 @@
         if (this.audio && this.audio.playAltFire) this.audio.playAltFire('grenade');
 
         // Paraboliczny granat z odbiciem (grawitacja = 22)
-        const gMesh = new THREE.Mesh(
-          new THREE.SphereGeometry(0.13, 10, 8),
-          new THREE.MeshStandardMaterial({ color: 0xff9922, emissive: new THREE.Color(0xff5500), emissiveIntensity: 0.9, roughness: 0.3 })
-        );
+        const gMesh = new THREE.Mesh(this._geoGrenade, this._matGrenade);
         gMesh.position.copy(muzzlePos);
         this.scene.add(gMesh);
 
@@ -2095,48 +2147,44 @@
       let light = null;
       let coreMesh = null;
 
+      let pooledLight = null;
       if (isRocket) {
-        // Szczegółowa rakieta 3D (głowica, korpus, 4 stateczniki, płomień dyszy + światło!)
+        // Szczegółowa rakieta 3D na współdzielonych geometriach + światło z puli (zero rekompilacji shaderów!)
         const body = new THREE.Mesh(
-          new THREE.CylinderGeometry(0.068, 0.068, 0.46, 8),
+          this._geoRocketBody,
           this.assets.getGunmetalMaterial('#4d5560', 'rkt_body', 0.78)
         );
-        body.rotation.x = Math.PI / 2;
-        const tip = new THREE.Mesh(
-          new THREE.ConeGeometry(0.068, 0.18, 8),
-          new THREE.MeshStandardMaterial({ color: 0xcc281e, roughness: 0.4, metalness: 0.5 })
-        );
-        tip.rotation.x = Math.PI / 2; tip.position.z = 0.32;
-        const thruster = new THREE.Mesh(
-          new THREE.ConeGeometry(0.085, 0.34, 8),
-          new THREE.MeshBasicMaterial({ color: 0xffaa28, transparent: true, opacity: 0.92 })
-        );
-        thruster.rotation.x = -Math.PI / 2; thruster.position.z = -0.36;
+        const tip = new THREE.Mesh(this._geoRocketTip, this._matRocketTip);
+        tip.position.z = 0.32;
+        const thruster = new THREE.Mesh(this._geoRocketThruster, this._matRocketThruster);
+        thruster.position.z = -0.36;
         grp.add(body, tip, thruster);
 
-        const finGeo = new THREE.BoxGeometry(0.015, 0.18, 0.14);
+        const finMat = this.assets.getGunmetalMaterial('#262a33', 'rkt_fin', 0.8);
         for (let f = 0; f < 4; f++) {
-          const fin = new THREE.Mesh(finGeo, this.assets.getGunmetalMaterial('#262a33', 'rkt_fin', 0.8));
+          const fin = new THREE.Mesh(this._geoRocketFin, finMat);
           fin.position.z = -0.18;
           fin.rotation.z = (f * Math.PI) / 2;
           grp.add(fin);
         }
 
-        light = new THREE.PointLight(0xff7722, 2.2, 14);
-        grp.add(light);
+        // Pożycz stałe światło z puli (bez dodawania nowego PointLight do sceny!)
+        for (let i = 0; i < this.rocketLights.length; i++) {
+          if (!this.rocketLights[i].owner) {
+            pooledLight = this.rocketLights[i];
+            break;
+          }
+        }
         coreMesh = thruster;
       } else {
-        // Warstwowa kula plazmy (biały rdzeń + błękitna poświata + pierścień)
-        const core = new THREE.Mesh(
-          new THREE.SphereGeometry(0.11, 10, 8),
-          new THREE.MeshBasicMaterial({ color: 0xffffff })
-        );
+        // Warstwowa kula plazmy (współdzielone geometrie)
+        const core = new THREE.Mesh(this._geoPlasmaCore, this._matPlasmaWhite);
         const halo = new THREE.Mesh(
-          new THREE.SphereGeometry(0.21, 10, 8),
+          this._geoPlasmaHalo,
           new THREE.MeshBasicMaterial({ color: colorHex, transparent: true, opacity: 0.62, blending: THREE.AdditiveBlending, depthWrite: false })
         );
         const ring = new THREE.Mesh(
-          new THREE.TorusGeometry(0.18, 0.018, 6, 14),
+          this._geoPlasmaRing,
           new THREE.MeshBasicMaterial({ color: colorHex })
         );
         grp.add(core, halo, ring);
@@ -2144,10 +2192,10 @@
       }
 
       this.scene.add(grp);
-      this.projectiles.push({
+      const projObj = {
         mesh: grp,
         coreMesh,
-        light,
+        pooledLight,
         isRocket,
         isLocal,
         pos: origin.clone(),
@@ -2157,12 +2205,89 @@
         colorHex,
         life: 4.5,
         smokeAcc: 0
-      });
+      };
+      if (pooledLight) {
+        pooledLight.owner = projObj;
+        pooledLight.light.color.setHex(colorHex === 0xc77dff ? 0xc77dff : 0xff7722);
+        pooledLight.light.position.copy(origin);
+        pooledLight.light.intensity = 2.2;
+      }
+      this.projectiles.push(projObj);
     }
 
     // =========================================================
     // 7. EFEKTY BOJOWE: ŁUSKI, DECALE, HELISA RAILA, FALE UDERZENIOWE, DYM
     // =========================================================
+    // Wstępne wygenerowanie wszystkich tekstur efektów (zero przycięć przy 1. strzale rakiety / plazmy / railguna!)
+    warmupTextures() {
+      this.assets.getGunmetalMaterial('#4d5560', 'rkt_body', 0.78);
+      this.assets.getGunmetalMaterial('#262a33', 'rkt_fin', 0.8);
+      for (const kind of ['bullet', 'scorch', 'plasma', 'rail']) {
+        this.assets.getDecalTexture(kind);
+      }
+      this.assets.getSmokeSpriteTexture();
+      this._refreshAllWeaponDisplays();
+    }
+
+    warmupShaders(renderer) {
+      if (!renderer || !this.camera) return;
+      this.warmupTextures();
+
+      const tmp = new THREE.Group();
+      const fwd = new THREE.Vector3(0, 0, -1).applyQuaternion(this.camera.quaternion);
+      tmp.position.copy(this.camera.position).addScaledVector(fwd, 4.0);
+      tmp.scale.setScalar(0.001);
+
+      const disposableMats = [];
+      // Rakieta 3D (body + tip + thruster + fin)
+      tmp.add(new THREE.Mesh(this._geoRocketBody, this.assets.getGunmetalMaterial('#4d5560', 'rkt_body', 0.78)));
+      tmp.add(new THREE.Mesh(this._geoRocketTip, this._matRocketTip));
+      tmp.add(new THREE.Mesh(this._geoRocketThruster, this._matRocketThruster));
+      tmp.add(new THREE.Mesh(this._geoRocketFin, this.assets.getGunmetalMaterial('#262a33', 'rkt_fin', 0.8)));
+      tmp.add(new THREE.Mesh(this._geoGrenade, this._matGrenade));
+      tmp.add(new THREE.Mesh(this._geoBrassShell, this._matBrass));
+      tmp.add(new THREE.Mesh(this._geoShotShell, this._matRedShell));
+
+      // Plazma + Fala uderzeniowa + Decale + Dym + Helisa Railguna
+      const haloMat = new THREE.MeshBasicMaterial({ color: 0x38d4ff, transparent: true, opacity: 0.6, blending: THREE.AdditiveBlending, depthWrite: false });
+      const ringMat = new THREE.MeshBasicMaterial({ color: 0xffaa33, transparent: true, opacity: 0.9, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, depthWrite: false });
+      const decalMat = new THREE.MeshBasicMaterial({ map: this.assets.getDecalTexture('scorch'), transparent: true, opacity: 0.9, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 });
+      const smokeMat = new THREE.SpriteMaterial({ map: this.assets.getSmokeSpriteTexture(), transparent: true, opacity: 0.5, depthWrite: false });
+      const lineMat = new THREE.LineBasicMaterial({ color: 0x44f0ff, transparent: true, opacity: 0.9, blending: THREE.AdditiveBlending });
+      disposableMats.push(haloMat, ringMat, decalMat, smokeMat, lineMat);
+
+      tmp.add(new THREE.Mesh(this._geoPlasmaCore, this._matPlasmaWhite));
+      tmp.add(new THREE.Mesh(this._geoPlasmaHalo, haloMat));
+      tmp.add(new THREE.Mesh(this._geoShockRing, ringMat));
+      tmp.add(new THREE.Mesh(this._geoDecalPlane, decalMat));
+      tmp.add(new THREE.Sprite(smokeMat));
+      const lineGeo = new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(0, 0, 0), new THREE.Vector3(0, 0, -1)]);
+      tmp.add(new THREE.Line(lineGeo, lineMat));
+
+      // Chwilowo pokaż wszystkie 5 modeli broni (i ich rozbłyski), żeby GPU skompilował ich materiały od razu
+      const prevVis = {};
+      for (let s = 1; s <= 5; s++) {
+        if (this.models[s]) {
+          prevVis[s] = this.models[s].group.visible;
+          this.models[s].group.visible = true;
+          if (this.models[s].muzzleFlash) this.models[s].muzzleFlash.visible = true;
+        }
+      }
+
+      this.scene.add(tmp);
+      try { renderer.compile(this.scene, this.camera); } catch (e) {}
+      this.scene.remove(tmp);
+
+      for (let s = 1; s <= 5; s++) {
+        if (this.models[s]) {
+          this.models[s].group.visible = prevVis[s];
+          if (this.models[s].muzzleFlash) this.models[s].muzzleFlash.visible = false;
+        }
+      }
+      lineGeo.dispose();
+      disposableMats.forEach((m) => m.dispose());
+    }
+
     _triggerMuzzleFlash(model, colorHex) {
       this.muzzleLight.color.setHex(colorHex);
       this.muzzleLight.intensity = 3.8;
@@ -2223,7 +2348,8 @@
         polygonOffset: true,
         polygonOffsetFactor: -2
       });
-      const mesh = new THREE.Mesh(new THREE.PlaneGeometry(size, size), mat);
+      const mesh = new THREE.Mesh(this._geoDecalPlane, mat);
+      mesh.scale.set(size, size, 1);
       mesh.position.copy(point).addScaledVector(normal, 0.025 + Math.random() * 0.008);
       mesh.lookAt(point.clone().add(normal));
       mesh.rotateZ(Math.random() * Math.PI * 2);
@@ -2245,7 +2371,7 @@
         side: THREE.DoubleSide,
         depthWrite: false
       });
-      const mesh = new THREE.Mesh(new THREE.RingGeometry(0.68, 1.0, 20), mat);
+      const mesh = new THREE.Mesh(this._geoShockRing, mat);
       mesh.position.copy(point);
       if (normal) {
         mesh.position.addScaledVector(normal, 0.06);
@@ -2647,6 +2773,12 @@
             }
           }
 
+          if (p.pooledLight) {
+            p.pooledLight.light.intensity = 0;
+            p.pooledLight.light.position.set(0, -500, 0);
+            p.pooledLight.owner = null;
+            p.pooledLight = null;
+          }
           this.scene.remove(p.mesh);
           this.projectiles.splice(i, 1);
           continue;
@@ -2655,6 +2787,9 @@
         // Przesuń pocisk dalej i rysuj smugi dymu / pulsowanie
         p.pos.add(stepVec);
         p.mesh.position.copy(p.pos);
+        if (p.pooledLight) {
+          p.pooledLight.light.position.copy(p.pos);
+        }
 
         if (p.isRocket) {
           if (p.coreMesh) {
@@ -2707,7 +2842,6 @@
         r.mat.opacity = Math.max(0, (1 - frac) * 0.9);
         if (r.life <= 0) {
           this.scene.remove(r.mesh);
-          r.mesh.geometry.dispose();
           r.mat.dispose();
           this.fxRings.splice(i, 1);
         }
@@ -2750,7 +2884,6 @@
         }
         if (d.life <= 0) {
           this.scene.remove(d.mesh);
-          d.mesh.geometry.dispose();
           d.mesh.material.dispose();
           this.decals.splice(i, 1);
         }
