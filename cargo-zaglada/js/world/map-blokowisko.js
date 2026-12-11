@@ -2030,8 +2030,8 @@
       const railE = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.08, 24.2), this.matRustRail);
       railE.position.set(72.0, 4.02, -60.0);
       this.group.add(railN, railE);
-      this.colliders.push({ minX: 48, maxX: 72.2, minY: 0, maxY: 4.1, minZ: -72.2, maxZ: -71.8, isRamp: false });
-      this.colliders.push({ minX: 71.8, maxX: 72.2, minY: 0, maxY: 4.1, minZ: -72, maxZ: -48, isRamp: false });
+      this.colliders.push({ minX: 48, maxX: 72.2, minY: 0, maxY: 4.1, minZ: -72.2, maxZ: -71.8, isRamp: false, noShotBlock: true });
+      this.colliders.push({ minX: 71.8, maxX: 72.2, minY: 0, maxY: 4.1, minZ: -72, maxZ: -48, isRamp: false, noShotBlock: true });
 
       // 4. Ławka przy zachodniej linii + 2-stopniowa betonowa trybunka kibiców (X: 49..57, Z = -45)
       this._addBench(45.0, -60.0, Math.PI / 2 + 0.04);
@@ -2131,7 +2131,7 @@
       this._addRampX(-50.0, 0.0, 1.25, 58.85, 6.0, 0.72, -1, this.matRustSteel, true);
       this.colliders.push({
         minX: -53.0, maxX: -47.0, minY: 0.0, maxY: 1.25,
-        minZ: 56.75, maxZ: 59.25, isRamp: true, openUnderneath: true, rampAxis: 'x', rampDir: -1
+        minZ: 56.75, maxZ: 59.25, isRamp: true, openUnderneath: true, rampAxis: 'x', rampDir: -1, noShotBlock: true
       });
 
       this._addBox(-57.0, 1.18, 57.15, 8.0, 0.14, 0.74, this.matRustSteel, 3.0);

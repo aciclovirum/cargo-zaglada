@@ -1662,6 +1662,81 @@
     // =========================================================
     // 4. PRECYZYJNY RAYCASTER ŚCIAN (Z NORMALNĄ POD DECALE) I CELÓW
     // =========================================================
+    _intersectRamp(origin, dir, c, maxDist) {
+      const openUnder = Boolean(c.openUnderneath);
+      const h = c.maxY - c.minY;
+      let ax = 0, ay = 1, az = 0, dTop = 0, m = 0;
+
+      if (c.rampAxis === 'x') {
+        const len = Math.max(0.0001, c.maxX - c.minX);
+        m = h / len;
+        if (c.rampDir > 0) {
+          ax = -m; dTop = c.minY - m * c.minX;
+        } else {
+          ax = m; dTop = c.maxY + m * c.minX;
+        }
+      } else {
+        const len = Math.max(0.0001, c.maxZ - c.minZ);
+        m = h / len;
+        if (c.rampDir > 0) {
+          az = -m; dTop = c.minY - m * c.minZ;
+        } else {
+          az = m; dTop = c.maxY + m * c.minZ;
+        }
+      }
+
+      const slabTopPad = 0.02;
+      const slabDrop = openUnder ? (0.14 + 0.19 * Math.hypot(1, m)) : 0;
+      const botYMin = openUnder ? (c.minY - slabDrop) : c.minY;
+
+      const planes = [
+        [-1, 0, 0, -c.minX],
+        [ 1, 0, 0,  c.maxX],
+        [ 0,-1, 0, -botYMin],
+        [ 0, 1, 0,  c.maxY + slabTopPad],
+        [ 0, 0,-1, -c.minZ],
+        [ 0, 0, 1,  c.maxZ],
+        [ax, ay, az, dTop + slabTopPad]
+      ];
+      if (openUnder) {
+        planes.push([-ax, -ay, -az, -(dTop - slabDrop)]);
+      }
+
+      let tEnter = -Infinity;
+      let tExit = maxDist;
+      let nxHit = 0, nyHit = 1, nzHit = 0;
+      let hasEnter = false;
+
+      for (let i = 0; i < planes.length; i++) {
+        const pl = planes[i];
+        const nx = pl[0], ny = pl[1], nz = pl[2], pd = pl[3];
+        const num = pd - (nx * origin.x + ny * origin.y + nz * origin.z);
+        const denom = nx * dir.x + ny * dir.y + nz * dir.z;
+
+        if (Math.abs(denom) < 1e-8) {
+          if (num < 0) return null;
+        } else {
+          const t = num / denom;
+          if (denom < 0) {
+            if (t > tEnter) {
+              tEnter = t;
+              nxHit = nx; nyHit = ny; nzHit = nz;
+              hasEnter = true;
+            }
+          } else if (t < tExit) {
+            tExit = t;
+          }
+          if (tEnter > tExit) return null;
+        }
+      }
+
+      if (!hasEnter || tEnter < 0.05 || tEnter >= maxDist || tEnter > tExit) return null;
+      return {
+        t: tEnter,
+        normal: new THREE.Vector3(nxHit, nyHit, nzHit).normalize()
+      };
+    }
+
     _raycastWorld(origin, dir, maxDist = 140) {
       const colliders = (this.physics && this.physics.map && this.physics.map.colliders)
         ? this.physics.map.colliders
@@ -1676,6 +1751,17 @@
 
       for (let i = 0; i < colliders.length; i++) {
         const c = colliders[i];
+        if (c.noShotBlock) continue;
+
+        if (c.isRamp) {
+          const rHit = this._intersectRamp(origin, dir, c, closestT);
+          if (rHit && rHit.t < closestT) {
+            closestT = rHit.t;
+            hitNormal = rHit.normal;
+          }
+          continue;
+        }
+
         const t1 = (c.minX - origin.x) * invX;
         const t2 = (c.maxX - origin.x) * invX;
         const t3 = (c.minY - origin.y) * invY;

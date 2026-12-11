@@ -1855,7 +1855,7 @@
         const pz = fromPos.z + dir.z * t;
         for (let i = 0; i < colliders.length; i++) {
           const c = colliders[i];
-          if (c.isRamp) continue;
+          if (c.isRamp || c.noShotBlock) continue;
           if (px > c.minX && px < c.maxX && py > c.minY && py < c.maxY && pz > c.minZ && pz < c.maxZ) {
             return false;
           }
@@ -2335,9 +2335,21 @@
         if (!hit) {
           for (let cIdx = 0; cIdx < colliders.length; cIdx++) {
             const c = colliders[cIdx];
-            if (p.pos.x > c.minX && p.pos.x < c.maxX && p.pos.y > c.minY && p.pos.y < c.maxY && p.pos.z > c.minZ && p.pos.z < c.maxZ) {
-              hit = true;
-              break;
+            if (c.noShotBlock) continue;
+            if (p.pos.x > c.minX && p.pos.x < c.maxX && p.pos.z > c.minZ && p.pos.z < c.maxZ) {
+              if (c.isRamp) {
+                const t = c.rampAxis === 'x'
+                  ? THREE.MathUtils.clamp((p.pos.x - c.minX) / Math.max(0.001, c.maxX - c.minX), 0, 1)
+                  : THREE.MathUtils.clamp((p.pos.z - c.minZ) / Math.max(0.001, c.maxZ - c.minZ), 0, 1);
+                const rampY = c.rampDir > 0 ? c.minY + t * (c.maxY - c.minY) : c.maxY - t * (c.maxY - c.minY);
+                if (p.pos.y <= rampY + 0.06 && (!c.openUnderneath || p.pos.y >= rampY - 0.42)) {
+                  hit = true;
+                  break;
+                }
+              } else if (p.pos.y > c.minY && p.pos.y < c.maxY) {
+                hit = true;
+                break;
+              }
             }
           }
         }
