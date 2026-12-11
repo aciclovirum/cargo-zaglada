@@ -645,7 +645,10 @@
       this.assets = new WeaponAssetFactory();
       this.currentSlot = 1;
       this.fireCooldown = 0;
+      this.altCooldown = 0;
       this.time = 0;
+      this.isZoomed = false;
+      this.zoomFactor = 0;
 
       // System przegrzewania Lufy Plazmy (Slot 5 — synchronizowany z HUD w main.js)
       this.plasmaHeat = 0;
@@ -840,6 +843,7 @@
       this.switchProgress = instant ? 1.0 : 0.0;
       this.recoilZ = 0;
       this.recoilPitch = 0;
+      this.isZoomed = false;
       this._updateWeaponDisplay(s);
     }
 
@@ -1673,6 +1677,236 @@
     }
 
     // =========================================================
+    // 5B. DRUGI TRYB OGNIA (PPM / ALT-FIRE) DLA WSZYSTKICH 5 BRONI!
+    // =========================================================
+    setZoom(active) {
+      const role = this.slotRoles[this.currentSlot];
+      this.isZoomed = Boolean(active && role === 'rail');
+    }
+
+    altFire(eyePos, forward, isQuad, targets, playerPos, onTargetHit, onNetShot, onStatusMsg) {
+      this.quadVisualActive = Boolean(isQuad);
+      const slot = this.currentSlot;
+      const def = this._getWeaponDef(slot);
+      const role = this.slotRoles[slot];
+      const dmgMult = isQuad ? 4 : 1;
+      const shotColor = isQuad ? 0xc77dff : def.color;
+
+      // 4. RAILGUN: Płynny zoom optyczny (obsługiwany przez przytrzymanie PPM)
+      if (role === 'rail') {
+        this.isZoomed = true;
+        return false;
+      }
+
+      // 3. WYRZUTNIA RAKIET: Zdalna detonacja najstarszej lecącej rakiety w powietrzu (Air-Burst)!
+      if (role === 'rocket') {
+        let detonated = false;
+        for (let i = 0; i < this.projectiles.length; i++) {
+          const p = this.projectiles[i];
+          if (p.isRocket && p.isLocal && !p.isGrenade) {
+            p.forceDetonate = true;
+            p.splashRadius = Math.max(p.splashRadius, 7.8);
+            detonated = true;
+            break;
+          }
+        }
+        if (detonated) {
+          if (this.audio && this.audio.playAltFire) this.audio.playAltFire('rocket_det');
+          if (onStatusMsg) onStatusMsg('ZDALNA DETONACJA RAKIETY!', '#ff9933');
+          return true;
+        }
+        // Jeśli żadna rakieta nie leci — odpal szybką rakietę (o 45% szybszą)
+        if (this.fireCooldown <= 0 && (!Number.isFinite(this.ammo[slot]) || this.ammo[slot] > 0)) {
+          if (Number.isFinite(this.ammo[slot])) this.ammo[slot] -= 1;
+          this.fireCooldown = def.cooldown * 1.1;
+          this.camera.updateMatrixWorld(true);
+          const model = this.models[slot];
+          const muzzlePos = new THREE.Vector3();
+          if (model) model.muzzleNode.getWorldPosition(muzzlePos);
+          else muzzlePos.copy(eyePos).addScaledVector(forward, 0.7);
+          this._triggerMuzzleFlash(model, 0xffaa33);
+          this.recoilZ = 0.22; this.recoilPitch = 0.24; this.shakeMag = Math.max(this.shakeMag, 0.055);
+          if (this.audio && this.audio.playAltFire) this.audio.playAltFire('rocket_fast');
+          const aimWall = this._raycastWorld(eyePos, forward, 140);
+          const aimPt = aimWall.dist > 2.2 ? aimWall.point : eyePos.clone().addScaledVector(forward, 24);
+          const lDir = aimPt.sub(muzzlePos).normalize();
+          this.spawnProjectile(muzzlePos, lDir, Object.assign({}, def, { speed: 50, color: 0xffaa22, role: 'rocket' }), dmgMult, true);
+          this._updateWeaponDisplay(slot);
+          return true;
+        }
+        return false;
+      }
+
+      if (this.altCooldown > 0) return false;
+
+      // 1. KARABIN MASZYNOWY: Granatnik podlufowy (odbija się i wybucha!)
+      if (role === 'machinegun') {
+        const cost = 5;
+        if (Number.isFinite(this.ammo[slot])) {
+          if (this.ammo[slot] < cost) {
+            if (onStatusMsg) onStatusMsg('BRAK AMUNICJI NA GRANATNIK (5)!', '#ff6644');
+            return false;
+          }
+          this.ammo[slot] -= cost;
+        }
+        this.altCooldown = 2.4;
+        this.fireCooldown = Math.max(this.fireCooldown, 0.35);
+
+        this.camera.updateMatrixWorld(true);
+        const model = this.models[slot];
+        const muzzlePos = new THREE.Vector3();
+        if (model) model.muzzleNode.getWorldPosition(muzzlePos);
+        else muzzlePos.copy(eyePos).addScaledVector(forward, 0.7);
+
+        this._triggerMuzzleFlash(model, 0xff8822);
+        this.recoilZ = 0.16; this.recoilPitch = 0.20; this.shakeMag = Math.max(this.shakeMag, 0.038);
+        this._spawnSmokeWisp(muzzlePos, 0.32, 0.75);
+        if (this.audio && this.audio.playAltFire) this.audio.playAltFire('grenade');
+
+        // Paraboliczny granat z odbiciem (grawitacja = 22)
+        const gMesh = new THREE.Mesh(
+          new THREE.SphereGeometry(0.13, 10, 8),
+          new THREE.MeshStandardMaterial({ color: 0xff9922, emissive: new THREE.Color(0xff5500), emissiveIntensity: 0.9, roughness: 0.3 })
+        );
+        gMesh.position.copy(muzzlePos);
+        this.scene.add(gMesh);
+
+        const gVel = forward.clone().multiplyScalar(26.0);
+        gVel.y += 5.5;
+        this.projectiles.push({
+          mesh: gMesh,
+          coreMesh: gMesh,
+          light: null,
+          isRocket: true,
+          isGrenade: true,
+          bouncesLeft: 2,
+          isLocal: true,
+          pos: muzzlePos.clone(),
+          vel: gVel,
+          damage: 86 * dmgMult,
+          splashRadius: 5.8,
+          colorHex: isQuad ? 0xc77dff : 0xff7722,
+          life: 1.55,
+          smokeAcc: 0
+        });
+
+        this._updateWeaponDisplay(slot);
+        return true;
+      }
+
+      // 2. STRZELBA BOJOWA: Podwójna salwa z obu komór (18 śrucin, potężny odrzut!)
+      if (role === 'shotgun') {
+        if (this.fireCooldown > 0) return false;
+        const cost = 2;
+        if (Number.isFinite(this.ammo[slot])) {
+          if (this.ammo[slot] < cost) return false;
+          this.ammo[slot] -= cost;
+        }
+        this.fireCooldown = Math.max(1.15, def.cooldown * 1.45);
+        this.altCooldown = 1.25;
+
+        this.camera.updateMatrixWorld(true);
+        const model = this.models[slot];
+        const muzzlePos = new THREE.Vector3();
+        const ejectPos = new THREE.Vector3();
+        if (model) {
+          model.muzzleNode.getWorldPosition(muzzlePos);
+          model.ejectNode.getWorldPosition(ejectPos);
+          model.pumpTimer = 0.56;
+        } else {
+          muzzlePos.copy(eyePos).addScaledVector(forward, 0.7);
+          ejectPos.copy(muzzlePos);
+        }
+
+        this._triggerMuzzleFlash(model, shotColor);
+        this.recoilZ = 0.25; this.recoilPitch = 0.34; this.recoilRoll = -0.14;
+        this.shakeMag = Math.max(this.shakeMag, 0.068);
+        this.fovKick = 3.0;
+        this._ejectShell(ejectPos, true);
+        setTimeout(() => this._ejectShell(ejectPos, true), 90);
+        this._spawnSmokeWisp(muzzlePos, 0.38, 0.80);
+        if (this.audio && this.audio.playAltFire) this.audio.playAltFire('double_shotgun');
+        else if (this.audio && this.audio.playShoot) this.audio.playShoot(slot, def);
+
+        const pellets = (def.pellets || 9) * 2;
+        const wideSpread = (def.spread || 0.068) * 1.45;
+        let lastEnd = eyePos.clone().addScaledVector(forward, 50);
+        for (let p = 0; p < pellets; p++) {
+          const d = forward.clone();
+          d.x += (Math.random() - 0.5) * wideSpread * 2;
+          d.y += (Math.random() - 0.5) * wideSpread * 2;
+          d.z += (Math.random() - 0.5) * wideSpread * 2;
+          d.normalize();
+
+          const wall = this._raycastWorld(eyePos, d, 90);
+          const tHits = this._raycastTargets(eyePos, d, wall.dist, targets, false);
+          let endPt = wall.point;
+          if (tHits.length > 0) {
+            endPt = tHits[0].point;
+            if (onTargetHit) onTargetHit(tHits[0].target, def.damage * dmgMult, endPt);
+          } else if (wall.hit) {
+            if (p % 2 === 0) this._spawnDecal(wall.point, wall.normal, 'bullet', 0.22);
+            if (p < 6 && this.particles && this.particles.spawnBurst) {
+              this.particles.spawnBurst(wall.point, 0xffcc66, 3, 5.0);
+            }
+          }
+          lastEnd = endPt;
+          if (this.particles && this.particles.spawnBeam && p % 2 === 0) {
+            this.particles.spawnBeam(muzzlePos, endPt, shotColor, 0.016, 0.11);
+          }
+        }
+        if (onNetShot) onNetShot({ slot, origin: eyePos.toArray(), dir: forward.toArray(), end: lastEnd.toArray() });
+        this._updateWeaponDisplay(slot);
+        return true;
+      }
+
+      // 5. KARABIN PLAZMOWY: Impuls chłodzący EMP (zeruje temperaturę + fala uderzeniowa odrzucająca wrogów!)
+      if (role === 'plasma') {
+        const wasHot = this.plasmaHeat > 0.20 || this.plasmaOverheated;
+        if (!wasHot && Number.isFinite(this.ammo[slot]) && this.ammo[slot] < 6) return false;
+        if (!wasHot && Number.isFinite(this.ammo[slot])) this.ammo[slot] -= 6;
+
+        const heatBonus = 1 + this.plasmaHeat * 0.9;
+        this.plasmaHeat = 0;
+        this.plasmaOverheated = false;
+        this.plasmaLockTimer = 0;
+        this.altCooldown = 3.2;
+
+        const center = (playerPos ? playerPos.clone() : eyePos.clone()).add(new THREE.Vector3(0, 1.0, 0));
+        this._spawnShockRing(center, null, 0x44f0ff, 9.5, 0.45);
+        this._triggerBlastLight(center, 0x38d4ff, 4.8, 0.35);
+        this.shakeMag = Math.max(this.shakeMag, 0.045);
+        this.fovKick = 2.4;
+        if (this.audio && this.audio.playAltFire) this.audio.playAltFire('emp');
+        if (this.particles && this.particles.spawnBurst) {
+          this.particles.spawnBurst(center, 0x66f0ff, 22, 11.0);
+        }
+
+        const empRadius = 9.5;
+        for (const t of targets) {
+          if (!t || !t.alive || !t.pos) continue;
+          const d = center.distanceTo(t.pos);
+          if (d <= empRadius) {
+            const push = t.pos.clone().sub(center).normalize();
+            if (t.vel) {
+              t.vel.x += push.x * 16.0;
+              t.vel.z += push.z * 16.0;
+            }
+            if (onTargetHit) {
+              onTargetHit(t, Math.round(32 * heatBonus * dmgMult * (1 - d / (empRadius * 1.25))), center);
+            }
+          }
+        }
+        if (onStatusMsg) onStatusMsg('IMPULS EMP — LUFĘ SCHŁODZONO!', '#44f0ff');
+        this._updateWeaponDisplay(slot);
+        return true;
+      }
+
+      return false;
+    }
+
+
+    // =========================================================
     // 6. POCISKI 3D (RAKIETY ZE ŚWIATŁEM I DYMAMI / KULE PLAZMY)
     // =========================================================
     spawnProjectile(origin, dir, weaponDef, dmgMult = 1, isLocal = true) {
@@ -1937,6 +2171,7 @@
     update(dt, walkBob, targets, playerPos, playerVel, onTargetHit, onSelfDamage) {
       this.time += dt;
       if (this.fireCooldown > 0) this.fireCooldown = Math.max(0, this.fireCooldown - dt);
+      if (this.altCooldown > 0) this.altCooldown = Math.max(0, this.altCooldown - dt);
 
       // Chłodzenie Plazmy (Slot 5)
       if (this.plasmaOverheated) {
@@ -1982,12 +2217,13 @@
       } else if (Math.abs(this.camera.rotation.z) > 0.0001) {
         this.camera.rotation.z = 0;
       }
-      if (this.fovKick > 0.02) {
-        this.fovKick = THREE.MathUtils.lerp(this.fovKick, 0, Math.min(1, dt * 14));
-        this.camera.fov = this.baseFov + this.fovKick;
-        this.camera.updateProjectionMatrix();
-      } else if (Math.abs(this.camera.fov - this.baseFov) > 0.05) {
-        this.camera.fov = this.baseFov;
+      // Płynny Zoom optyczny Railguna (FOV 78 -> 34) + kopnięcie FOV przy ciężkich strzałach
+      const targetZoom = (this.isZoomed && this.slotRoles[this.currentSlot] === 'rail') ? 1.0 : 0.0;
+      this.zoomFactor = THREE.MathUtils.lerp(this.zoomFactor, targetZoom, Math.min(1, dt * 13));
+      this.fovKick = THREE.MathUtils.lerp(this.fovKick, 0, Math.min(1, dt * 14));
+      const desiredFov = THREE.MathUtils.lerp(this.baseFov, 34.0, this.zoomFactor) + this.fovKick;
+      if (Math.abs(this.camera.fov - desiredFov) > 0.03) {
+        this.camera.fov = desiredFov;
         this.camera.updateProjectionMatrix();
       }
     }
@@ -2041,9 +2277,11 @@
       const bobX = Math.cos(walkBob * 0.5) * 0.016;
       const bobY = Math.abs(Math.sin(walkBob * 0.5)) * 0.018 + Math.sin(this.time * 2.1) * 0.003;
 
+      const zShiftX = -this.zoomFactor * 0.14;
+      const zShiftY = -this.zoomFactor * 0.10;
       this.weaponRoot.position.set(
-        this.swayX + bobX,
-        this.swayY - bobY + this.jumpOffset + drawDropY,
+        this.swayX + bobX + zShiftX,
+        this.swayY - bobY + this.jumpOffset + drawDropY + zShiftY,
         this.recoilZ + this.wallPullback
       );
       this.weaponRoot.rotation.set(
@@ -2138,6 +2376,9 @@
       for (let i = this.projectiles.length - 1; i >= 0; i--) {
         const p = this.projectiles[i];
         p.life -= dt;
+        if (p.isGrenade) {
+          p.vel.y -= 22.0 * dt;
+        }
 
         const stepVec = p.vel.clone().multiplyScalar(dt);
         const stepLen = stepVec.length();
@@ -2151,19 +2392,32 @@
         let hitNormal = null;
         let directTarget = null;
 
-        if (tHits.length > 0) {
+        if (p.forceDetonate) {
+          hitPoint = p.pos.clone();
+        } else if (tHits.length > 0) {
           directTarget = tHits[0].target;
           hitPoint = tHits[0].point;
         } else if (wall.hit && wall.dist <= stepLen + 0.18) {
+          if (p.isGrenade && p.bouncesLeft > 0) {
+            // Odbicie granatu podlufowego od ściany lub podłogi!
+            p.bouncesLeft -= 1;
+            p.pos.copy(wall.point).addScaledVector(wall.normal, 0.12);
+            const vn = p.vel.dot(wall.normal);
+            p.vel.addScaledVector(wall.normal, -1.65 * vn);
+            p.vel.multiplyScalar(0.68);
+            p.mesh.position.copy(p.pos);
+            continue;
+          }
           hitPoint = wall.point;
           hitNormal = wall.normal;
         }
 
         if (hitPoint || p.life <= 0) {
+          if (!hitPoint && p.isGrenade) hitPoint = p.pos.clone();
           const boomPos = hitPoint || p.pos;
           if (hitPoint) {
             if (p.isRocket) {
-              if (this.audio && this.audio.playExplosion) this.audio.playExplosion();
+              if (this.audio && this.audio.playExplosion) this.audio.playExplosion(boomPos);
               if (this.particles && this.particles.spawnExplosion) {
                 this.particles.spawnExplosion(boomPos, p.colorHex, p.splashRadius);
               } else if (this.particles && this.particles.spawnBurst) {

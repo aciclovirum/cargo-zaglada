@@ -1,6 +1,452 @@
 (function () {
   window.Quake = window.Quake || {};
 
+  // =========================================================
+  // ZAAWANSOWANY SILNIK AUDIO 3D (WebAudio + HRTF Panner + Dynamiczna Muzyka + Ambient)
+  // =========================================================
+  class ProAudioEngine {
+    constructor() {
+      this.ctx = null;
+      this.master = null;
+      this.sfxGain = null;
+      this.musicGain = null;
+      this.ambientGain = null;
+      this.noiseBuf = null;
+
+      const sfxSaved = parseFloat(localStorage.getItem('cargo_sfx_vol'));
+      const musSaved = parseFloat(localStorage.getItem('cargo_music_vol'));
+      this.sfxVol = Number.isFinite(sfxSaved) ? THREE.MathUtils.clamp(sfxSaved, 0, 1) : 0.78;
+      this.musicVol = Number.isFinite(musSaved) ? THREE.MathUtils.clamp(musSaved, 0, 1) : 0.42;
+
+      this.combatIntensity = 0; // 0 = spokój, 1 = walka, 2 = krytyczne HP / Quad
+      this.stepIdx = 0;
+      this.nextNoteTime = 0;
+      this.musicTimer = null;
+      this.ambientNodes = [];
+      this.currentAmbientMap = null;
+      this.metroRumbleTimer = 0;
+    }
+
+    init() {
+      if (!this.ctx) {
+        const AC = window.AudioContext || window.webkitAudioContext;
+        if (!AC) return;
+        this.ctx = new AC();
+
+        // Kompresor dynamiki chroni przed przesterem przy wielu wybuchach
+        this.master = this.ctx.createDynamicsCompressor();
+        this.master.threshold.value = -14;
+        this.master.knee.value = 18;
+        this.master.ratio.value = 6;
+        this.master.connect(this.ctx.destination);
+
+        this.sfxGain = this.ctx.createGain();
+        this.sfxGain.gain.value = this.sfxVol;
+        this.sfxGain.connect(this.master);
+
+        this.ambientGain = this.ctx.createGain();
+        this.ambientGain.gain.value = this.sfxVol * 0.45;
+        this.ambientGain.connect(this.master);
+
+        this.musicGain = this.ctx.createGain();
+        this.musicGain.gain.value = this.musicVol;
+        this.musicGain.connect(this.master);
+
+        // Współdzielony bufor białego szumu (eksplozje, strzelba, wiatr, szkło)
+        const len = this.ctx.sampleRate * 2;
+        this.noiseBuf = this.ctx.createBuffer(1, len, this.ctx.sampleRate);
+        const data = this.noiseBuf.getChannelData(0);
+        for (let i = 0; i < len; i++) data[i] = Math.random() * 2 - 1;
+
+        this.nextNoteTime = this.ctx.currentTime + 0.1;
+        this._startMusicLoop();
+        if (this.currentAmbientMap) this.setAmbient(this.currentAmbientMap);
+      }
+      if (this.ctx && this.ctx.state === 'suspended') {
+        this.ctx.resume().catch(() => {});
+      }
+    }
+
+    setSfxVolume(v) {
+      const val = THREE.MathUtils.clamp(parseFloat(v), 0, 1);
+      if (!Number.isFinite(val)) return;
+      this.sfxVol = val;
+      if (this.sfxGain) this.sfxGain.gain.setTargetAtTime(val, this.ctx.currentTime, 0.03);
+      if (this.ambientGain) this.ambientGain.gain.setTargetAtTime(val * 0.45, this.ctx.currentTime, 0.05);
+      try { localStorage.setItem('cargo_sfx_vol', val.toFixed(2)); } catch (e) {}
+    }
+
+    setMusicVolume(v) {
+      const val = THREE.MathUtils.clamp(parseFloat(v), 0, 1);
+      if (!Number.isFinite(val)) return;
+      this.musicVol = val;
+      if (this.musicGain) this.musicGain.gain.setTargetAtTime(val, this.ctx.currentTime, 0.04);
+      try { localStorage.setItem('cargo_music_vol', val.toFixed(2)); } catch (e) {}
+    }
+
+    setCombatIntensity(level) {
+      this.combatIntensity = THREE.MathUtils.clamp(level, 0, 2);
+    }
+
+    updateListener(camera, dt) {
+      if (!this.ctx || !camera) return;
+      const listener = this.ctx.listener;
+      const pos = camera.position;
+      const fwd = new THREE.Vector3(0, 0, -1).applyQuaternion(camera.quaternion);
+      const up = new THREE.Vector3(0, 1, 0).applyQuaternion(camera.quaternion);
+
+      if (listener.positionX) {
+        const t = this.ctx.currentTime;
+        listener.positionX.setValueAtTime(pos.x, t);
+        listener.positionY.setValueAtTime(pos.y, t);
+        listener.positionZ.setValueAtTime(pos.z, t);
+        listener.forwardX.setValueAtTime(fwd.x, t);
+        listener.forwardY.setValueAtTime(fwd.y, t);
+        listener.forwardZ.setValueAtTime(fwd.z, t);
+        listener.upX.setValueAtTime(up.x, t);
+        listener.upY.setValueAtTime(up.y, t);
+        listener.upZ.setValueAtTime(up.z, t);
+      } else if (listener.setPosition) {
+        listener.setPosition(pos.x, pos.y, pos.z);
+        listener.setOrientation(fwd.x, fwd.y, fwd.z, up.x, up.y, up.z);
+      }
+
+      // Okresowy odległy pomruk pociągu w tunelach Stacji Metra '96!
+      if (this.currentAmbientMap === 'metro' && dt) {
+        this.metroRumbleTimer -= dt;
+        if (this.metroRumbleTimer <= 0) {
+          this.metroRumbleTimer = 14 + Math.random() * 14;
+          this._playMetroDistantTrain();
+        }
+      }
+    }
+
+    _makeDest(worldPos = null) {
+      if (!worldPos || !this.ctx || !this.ctx.createPanner) return this.sfxGain;
+      const panner = this.ctx.createPanner();
+      panner.panningModel = 'HRTF';
+      panner.distanceModel = 'inverse';
+      panner.refDistance = 5.0;
+      panner.maxDistance = 68.0;
+      panner.rolloffFactor = 1.15;
+      const t = this.ctx.currentTime;
+      if (panner.positionX) {
+        panner.positionX.setValueAtTime(worldPos.x, t);
+        panner.positionY.setValueAtTime(worldPos.y, t);
+        panner.positionZ.setValueAtTime(worldPos.z, t);
+      } else if (panner.setPosition) {
+        panner.setPosition(worldPos.x, worldPos.y, worldPos.z);
+      }
+      panner.connect(this.sfxGain);
+      return panner;
+    }
+
+    // --- DŹWIĘKI OTOCZENIA MAP (AMBIENT SOUNDSCAPES) ---
+    setAmbient(mapId) {
+      this.currentAmbientMap = mapId;
+      for (const n of this.ambientNodes) {
+        try { if (n.stop) n.stop(); n.disconnect(); } catch (e) {}
+      }
+      this.ambientNodes = [];
+      if (!this.ctx || !this.noiseBuf) return;
+
+      const t = this.ctx.currentTime;
+      if (mapId === 'blokowisko') {
+        // Chłodny wieczorny wiatr (filtrowany szum) + buczenie 50Hz przy stacji Trafo (-28, 2, -28)
+        const wind = this.ctx.createBufferSource();
+        wind.buffer = this.noiseBuf; wind.loop = true;
+        const filt = this.ctx.createBiquadFilter();
+        filt.type = 'bandpass'; filt.frequency.value = 320; filt.Q.value = 2.4;
+        const g = this.ctx.createGain(); g.gain.value = 0.14;
+        wind.connect(filt); filt.connect(g); g.connect(this.ambientGain);
+        wind.start(t);
+
+        const trafoOsc = this.ctx.createOscillator();
+        trafoOsc.type = 'sawtooth'; trafoOsc.frequency.value = 50;
+        const trafoF = this.ctx.createBiquadFilter();
+        trafoF.type = 'lowpass'; trafoF.frequency.value = 140;
+        const trafoG = this.ctx.createGain(); trafoG.gain.value = 0.22;
+        const trafoPan = this._makeDest(new THREE.Vector3(-28, 2.2, -28));
+        trafoOsc.connect(trafoF); trafoF.connect(trafoG); trafoG.connect(trafoPan);
+        trafoOsc.start(t);
+        this.ambientNodes.push(wind, filt, g, trafoOsc, trafoF, trafoG, trafoPan);
+      } else if (mapId === 'twierdza') {
+        // Dudnienie i bulgotanie lawy na środku areny (0, -1, 0)
+        const lava = this.ctx.createBufferSource();
+        lava.buffer = this.noiseBuf; lava.loop = true;
+        const filt = this.ctx.createBiquadFilter();
+        filt.type = 'lowpass'; filt.frequency.value = 175;
+        const g = this.ctx.createGain(); g.gain.value = 0.42;
+        const pan = this._makeDest(new THREE.Vector3(0, -1, 0));
+        lava.connect(filt); filt.connect(g); g.connect(pan);
+        lava.start(t);
+        this.ambientNodes.push(lava, filt, g, pan);
+      } else if (mapId === 'metro') {
+        // Podziemny pogłos stacji metra + buczenie jarzeniówek 100Hz
+        const drone = this.ctx.createBufferSource();
+        drone.buffer = this.noiseBuf; drone.loop = true;
+        const filt = this.ctx.createBiquadFilter();
+        filt.type = 'lowpass'; filt.frequency.value = 115;
+        const g = this.ctx.createGain(); g.gain.value = 0.22;
+        drone.connect(filt); filt.connect(g); g.connect(this.ambientGain);
+        drone.start(t);
+
+        const hum = this.ctx.createOscillator();
+        hum.type = 'triangle'; hum.frequency.value = 100;
+        const hg = this.ctx.createGain(); hg.gain.value = 0.04;
+        hum.connect(hg); hg.connect(this.ambientGain);
+        hum.start(t);
+        this.ambientNodes.push(drone, filt, g, hum, hg);
+        this.metroRumbleTimer = 6.0;
+      } else {
+        // Kosmos: głęboki rezonans próżni i generatorów stacji
+        const osc = this.ctx.createOscillator();
+        osc.type = 'sine'; osc.frequency.value = 54;
+        const g = this.ctx.createGain(); g.gain.value = 0.12;
+        osc.connect(g); g.connect(this.ambientGain);
+        osc.start(t);
+        this.ambientNodes.push(osc, g);
+      }
+    }
+
+    _playMetroDistantTrain() {
+      if (!this.ctx || !this.noiseBuf) return;
+      const t = this.ctx.currentTime;
+      const src = this.ctx.createBufferSource();
+      src.buffer = this.noiseBuf; src.loop = true;
+      const filt = this.ctx.createBiquadFilter();
+      filt.type = 'bandpass'; filt.frequency.setValueAtTime(85, t);
+      filt.frequency.linearRampToValueAtTime(145, t + 2.0);
+      filt.frequency.linearRampToValueAtTime(70, t + 4.8);
+      const g = this.ctx.createGain();
+      g.gain.setValueAtTime(0.001, t);
+      g.gain.linearRampToValueAtTime(0.32, t + 2.0);
+      g.gain.exponentialRampToValueAtTime(0.001, t + 4.8);
+      src.connect(filt); filt.connect(g); g.connect(this.ambientGain);
+      src.start(t); src.stop(t + 5.0);
+    }
+
+    // --- DYNAMICZNY INDUSTRIALNY SOUNDTRACK (122 BPM WEBAUDIO SEQUENCER) ---
+    _startMusicLoop() {
+      if (this.musicTimer) clearInterval(this.musicTimer);
+      const stepSec = 60 / 122 / 4; // Szesnastki w 122 BPM (~0.123s)
+      const bassNotes = [55.0, 55.0, 58.27, 55.0, 65.41, 55.0, 58.27, 51.91]; // A1 Phrygian industrial riff
+      const arpNotes  = [220, 233.08, 261.63, 329.63, 293.66, 233.08, 220, 196];
+
+      this.musicTimer = setInterval(() => {
+        if (!this.ctx || this.ctx.state !== 'running' || this.musicVol <= 0.01) return;
+        while (this.nextNoteTime < this.ctx.currentTime + 0.16) {
+          this._scheduleMusicStep(this.stepIdx, this.nextNoteTime, bassNotes, arpNotes);
+          this.nextNoteTime += stepSec;
+          this.stepIdx = (this.stepIdx + 1) % 16;
+        }
+      }, 45);
+    }
+
+    _scheduleMusicStep(step, t, bassNotes, arpNotes) {
+      const inten = this.combatIntensity;
+
+      // 1. Mroczny podkład basowy (gra zawsze, w walce staje się agresywny i przesterowany!)
+      if (step % 2 === 0 && (inten > 0 || step % 8 === 0)) {
+        const osc = this.ctx.createOscillator();
+        osc.type = inten > 0 ? 'sawtooth' : 'triangle';
+        const freq = bassNotes[Math.floor(step / 2) % bassNotes.length];
+        osc.frequency.setValueAtTime(freq, t);
+
+        const filt = this.ctx.createBiquadFilter();
+        filt.type = 'lowpass';
+        filt.frequency.setValueAtTime(inten === 2 ? 780 : (inten === 1 ? 460 : 190), t);
+        filt.frequency.exponentialRampToValueAtTime(110, t + 0.22);
+
+        const g = this.ctx.createGain();
+        const peak = inten > 0 ? 0.24 : 0.14;
+        g.gain.setValueAtTime(peak, t);
+        g.gain.exponentialRampToValueAtTime(0.001, t + (inten > 0 ? 0.21 : 0.65));
+
+        osc.connect(filt); filt.connect(g); g.connect(this.musicGain);
+        osc.start(t); osc.stop(t + (inten > 0 ? 0.23 : 0.68));
+      }
+
+      if (inten < 1) return;
+
+      // 2. Ciężka stopa industrialna (kick) na 0, 4, 8, 12 (+ 14 w trybie krytycznym)
+      if (step % 4 === 0 || (inten === 2 && step === 14)) {
+        const osc = this.ctx.createOscillator();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(135, t);
+        osc.frequency.exponentialRampToValueAtTime(34, t + 0.13);
+        const g = this.ctx.createGain();
+        g.gain.setValueAtTime(0.42, t);
+        g.gain.exponentialRampToValueAtTime(0.001, t + 0.16);
+        osc.connect(g); g.connect(this.musicGain);
+        osc.start(t); osc.stop(t + 0.17);
+      }
+
+      // 3. Metaliczny werbel / hi-hat (szum pasmowy)
+      if (step === 4 || step === 12 || step % 2 === 1) {
+        const isSnare = (step === 4 || step === 12);
+        const src = this.ctx.createBufferSource();
+        src.buffer = this.noiseBuf;
+        const filt = this.ctx.createBiquadFilter();
+        filt.type = isSnare ? 'bandpass' : 'highpass';
+        filt.frequency.value = isSnare ? 1450 : 6800;
+        const g = this.ctx.createGain();
+        g.gain.setValueAtTime(isSnare ? 0.17 : 0.055, t);
+        g.gain.exponentialRampToValueAtTime(0.001, t + (isSnare ? 0.14 : 0.045));
+        src.connect(filt); filt.connect(g); g.connect(this.musicGain);
+        src.start(t); src.stop(t + (isSnare ? 0.15 : 0.05));
+      }
+
+      // 4. Agresywny syntezator arpeggio przy niskim HP lub Quad Damage (inten === 2)
+      if (inten === 2 && step % 2 === 0) {
+        const osc = this.ctx.createOscillator();
+        osc.type = 'square';
+        osc.frequency.setValueAtTime(arpNotes[(step / 2) % arpNotes.length], t);
+        const filt = this.ctx.createBiquadFilter();
+        filt.type = 'bandpass'; filt.frequency.value = 1100;
+        const g = this.ctx.createGain();
+        g.gain.setValueAtTime(0.11, t);
+        g.gain.exponentialRampToValueAtTime(0.001, t + 0.11);
+        osc.connect(filt); filt.connect(g); g.connect(this.musicGain);
+        osc.start(t); osc.stop(t + 0.12);
+      }
+    }
+
+    // --- EFEKTY BOJOWE I PRZESTRZENNE 3D ---
+    playShoot(slot, def) {
+      if (!this.ctx) return;
+      const t = this.ctx.currentTime;
+      const role = (def && def.role) ? def.role : (slot === 5 ? 'plasma' : slot === 4 ? 'rail' : slot === 3 ? 'rocket' : slot === 2 ? 'shotgun' : 'machinegun');
+
+      if (role === 'shotgun') {
+        this._burstNoise(0.24, 950, 'lowpass', 0.45);
+        this._tone('triangle', 150, 42, 0.20, 0.40);
+      } else if (role === 'rocket') {
+        this._burstNoise(0.32, 650, 'bandpass', 0.35);
+        this._tone('sawtooth', 180, 52, 0.28, 0.32);
+      } else if (role === 'rail') {
+        this._tone('sawtooth', 980, 140, 0.36, 0.28);
+        this._tone('sine', 1650, 420, 0.26, 0.22);
+        this._burstNoise(0.18, 2400, 'highpass', 0.24);
+      } else if (role === 'plasma') {
+        this._tone('sawtooth', 760, 260, 0.11, 0.18);
+        this._tone('sine', 1120, 480, 0.09, 0.12);
+      } else {
+        this._burstNoise(0.08, 1900, 'bandpass', 0.26);
+        this._tone('square', 220, 75, 0.07, 0.20);
+      }
+    }
+
+    playAltFire(kind) {
+      if (!this.ctx) return;
+      if (kind === 'grenade') {
+        this._tone('triangle', 220, 68, 0.18, 0.36);
+        this._burstNoise(0.12, 600, 'lowpass', 0.24);
+      } else if (kind === 'double_shotgun') {
+        this._burstNoise(0.34, 850, 'lowpass', 0.65);
+        this._tone('sawtooth', 135, 34, 0.28, 0.52);
+      } else if (kind === 'emp') {
+        this._tone('sine', 920, 65, 0.42, 0.42);
+        this._tone('sawtooth', 420, 110, 0.32, 0.22);
+        this._burstNoise(0.28, 1800, 'bandpass', 0.26);
+      } else {
+        this._tone('square', 880, 1320, 0.09, 0.18);
+      }
+    }
+
+    playExplosion(worldPos = null, scale = 1.0) {
+      if (!this.ctx) return;
+      const dest = this._makeDest(worldPos);
+      this._burstNoise(0.55 * scale, 480, 'lowpass', 0.58, dest);
+      this._tone('sawtooth', 110, 26, 0.48 * scale, 0.48, dest);
+    }
+
+    playGlassBreak(worldPos = null) {
+      if (!this.ctx) return;
+      const dest = this._makeDest(worldPos);
+      this._burstNoise(0.22, 4200, 'highpass', 0.36, dest);
+      this._tone('triangle', 2600, 1100, 0.12, 0.18, dest);
+      this._tone('sine', 3400, 1750, 0.10, 0.14, dest);
+    }
+
+    playCarAlarm(worldPos = null) {
+      if (!this.ctx) return;
+      const dest = this._makeDest(worldPos);
+      this._tone('sawtooth', 460, 420, 0.22, 0.22, dest);
+    }
+
+    playDash() {
+      if (!this.ctx) return;
+      this._burstNoise(0.18, 1400, 'bandpass', 0.28);
+      this._tone('sine', 320, 680, 0.14, 0.16);
+    }
+
+    play3D(type, worldPos, vol = 0.7) {
+      if (!this.ctx || !worldPos) return;
+      const dest = this._makeDest(worldPos);
+      if (type === 'step_heavy') {
+        this._tone('sine', 90, 36, 0.14, 0.34 * vol, dest);
+      } else if (type === 'wing') {
+        this._burstNoise(0.14, 520, 'bandpass', 0.22 * vol, dest);
+      } else if (type === 'fiend') {
+        this._tone('sawtooth', 420, 165, 0.24, 0.32 * vol, dest);
+      } else if (type === 'roar') {
+        this._tone('sawtooth', 180, 62, 0.38, 0.38 * vol, dest);
+      } else if (type === 'rail') {
+        this._tone('sawtooth', 880, 160, 0.28, 0.26 * vol, dest);
+      } else if (type === 'rocket') {
+        this._burstNoise(0.24, 700, 'bandpass', 0.32 * vol, dest);
+      } else if (type === 'plasma') {
+        this._tone('sawtooth', 680, 260, 0.12, 0.22 * vol, dest);
+      } else if (type === 'jumppad') {
+        this._tone('sine', 220, 660, 0.20, 0.24 * vol, dest);
+      } else if (type === 'kill') {
+        this._tone('sawtooth', 260, 72, 0.26, 0.30 * vol, dest);
+      } else {
+        this._burstNoise(0.08, 1600, 'bandpass', 0.24 * vol, dest);
+      }
+    }
+
+    playHitmarker() { this._tone('triangle', 1420, 960, 0.055, 0.18); }
+    playHurt()      { this._tone('sawtooth', 190, 78, 0.16, 0.32); }
+    playJump()      { this._tone('sine', 160, 320, 0.11, 0.16); }
+    playJumpPad()   { this._tone('sine', 240, 820, 0.26, 0.28); }
+    playTeleport()  { this._tone('sine', 420, 1280, 0.32, 0.24); this._tone('triangle', 840, 320, 0.28, 0.16); }
+    playPickup()    { this._tone('triangle', 520, 980, 0.14, 0.20); }
+
+    _tone(type, f0, f1, dur, vol = 0.25, dest = null) {
+      if (!this.ctx) return;
+      const t = this.ctx.currentTime;
+      const osc = this.ctx.createOscillator();
+      osc.type = type;
+      osc.frequency.setValueAtTime(Math.max(20, f0), t);
+      osc.frequency.exponentialRampToValueAtTime(Math.max(20, f1), t + dur);
+      const g = this.ctx.createGain();
+      g.gain.setValueAtTime(vol, t);
+      g.gain.exponentialRampToValueAtTime(0.001, t + dur);
+      osc.connect(g);
+      g.connect(dest || this.sfxGain);
+      osc.start(t);
+      osc.stop(t + dur + 0.02);
+    }
+
+    _burstNoise(dur, freq, filterType, vol = 0.3, dest = null) {
+      if (!this.ctx || !this.noiseBuf) return;
+      const t = this.ctx.currentTime;
+      const src = this.ctx.createBufferSource();
+      src.buffer = this.noiseBuf;
+      const filt = this.ctx.createBiquadFilter();
+      filt.type = filterType;
+      filt.frequency.value = freq;
+      const g = this.ctx.createGain();
+      g.gain.setValueAtTime(vol, t);
+      g.gain.exponentialRampToValueAtTime(0.001, t + dur);
+      src.connect(filt); filt.connect(g); g.connect(dest || this.sfxGain);
+      src.start(t); src.stop(t + dur + 0.02);
+    }
+  }
+
+
   class Game {
     constructor() {
       this.canvas = document.getElementById('game-canvas');
@@ -92,7 +538,7 @@
 
       // Podsystemy
       this.tex = new Quake.TextureFactory();
-      this.audio = new Quake.AudioEngine();
+      this.audio = new ProAudioEngine();
 
       this.currentMapId = Quake.CONFIG.DEFAULT_MAP;
       this.skyDome = null;
@@ -102,6 +548,8 @@
       this.particles = new Quake.ParticleSystem(this.scene);
       this.weapons = new Quake.WeaponSystem(this.scene, this.camera, this.physics, this.particles, this.audio);
       this.enemies = new Quake.EnemyManager(this.scene, null, this.physics, this.particles, this.audio);
+      this.bots = Quake.BotManager ? new Quake.BotManager(this.scene, null, this.physics, this.particles, this.audio) : null;
+      this.skirmishLimit = 15;
 
       this._loadMap(this.currentMapId);
 
@@ -160,11 +608,17 @@
         grounded: false,
         walkBob: 0,
         lavaCooldown: 0,
-        jumpPadTimer: 0
+        jumpPadTimer: 0,
+        dashCharges: 2,
+        dashRegen: 0,
+        dashActiveTimer: 0,
+        bunnyWindow: 0,
+        wasGrounded: false
       };
 
       this.keys = {};
       this.mouseDown = false;
+      this.rightMouseDown = false;
       this.sensitivity = 1.0;
       this.netSyncTimer = 0;
 
@@ -606,6 +1060,26 @@
         const yOff = prev ? prev.yOff : (e.pos ? (e.pos.y - e.basePos.y) : 1.0);
         e._cachedYOff = yOff;
 
+        // 0A. Latający wróg (Gargulec) — omija wysokie mury/stropy, nie spada pod grawitacją!
+        if (e.flying) {
+          const halfB = ((this.map.mapSize || 160) * 0.5) - 2.0;
+          if (!isKosmos) {
+            e.basePos.x = THREE.MathUtils.clamp(e.basePos.x, -halfB, halfB);
+            e.basePos.z = THREE.MathUtils.clamp(e.basePos.z, -halfB, halfB);
+          }
+          this._resolveSingleEnemyAgainstColliders(e.basePos, r, colliders);
+          if (e.pos) e.pos.set(e.basePos.x, e.basePos.y + yOff, e.basePos.z);
+          if (e.mesh) e.mesh.position.copy(e.basePos);
+          continue;
+        }
+        // 0B. Skaczący Łowca (Fiend Pounce) — pozwól mu lecieć łukiem bez przyciągania do ziemi!
+        if (e.pouncing) {
+          this._resolveSingleEnemyAgainstColliders(e.basePos, r, colliders);
+          if (e.pos) e.pos.set(e.basePos.x, e.basePos.y + yOff, e.basePos.z);
+          if (e.mesh) e.mesh.position.copy(e.basePos);
+          continue;
+        }
+
         // 0. Lot wroga po wybiciu ze skoczni (paraboliczna trajektoria aż do lądowania)
         if (e._aiAirVel) {
           e._aiAirVel.y -= G * dt;
@@ -1004,6 +1478,11 @@
           grad.addColorStop(0.55, '#4c3899');
           grad.addColorStop(0.70, '#182c56');
           grad.addColorStop(1.0, '#091124');
+        } else if (skyType === 'metro') {
+          grad.addColorStop(0.0, '#0a1018');
+          grad.addColorStop(0.45, '#1e2c3d');
+          grad.addColorStop(0.55, '#4c5c6e');
+          grad.addColorStop(1.0, '#121820');
         } else if (skyType === 'blokowisko') {
           grad.addColorStop(0.0, '#1c2638');
           grad.addColorStop(0.38, '#3f4f66');
@@ -1306,6 +1785,80 @@
         ctx.fill();
         ctx.restore();
       }
+
+      // 3. Optyczny celownik snajperski Railguna przy przytrzymaniu PPM!
+      if (this.weapons && this.weapons.zoomFactor > 0.15) {
+        const zf = this.weapons.zoomFactor;
+        ctx.save();
+        ctx.strokeStyle = `rgba(68, 240, 255, ${(zf * 0.85).toFixed(2)})`;
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.arc(cx, cy, 96, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.lineWidth = 1.2;
+        ctx.beginPath();
+        ctx.moveTo(cx - 110, cy); ctx.lineTo(cx - 18, cy);
+        ctx.moveTo(cx + 18, cy);  ctx.lineTo(cx + 110, cy);
+        ctx.moveTo(cx, cy - 110); ctx.lineTo(cx, cy - 18);
+        ctx.moveTo(cx, cy + 18);  ctx.lineTo(cx, cy + 110);
+        ctx.stroke();
+        ctx.fillStyle = `rgba(120, 250, 255, ${(zf * 0.9).toFixed(2)})`;
+        ctx.font = 'bold 11px monospace';
+        ctx.textAlign = 'center';
+        ctx.fillText('RAIL OPTICS 2.4X', cx, cy + 112);
+        ctx.restore();
+      }
+    }
+
+    _triggerDash() {
+      if (this.player.dashCharges < 1) return;
+      this.player.dashCharges -= 1;
+      this.player.dashActiveTimer = 0.22;
+
+      const forward = new THREE.Vector3(-Math.sin(this.player.yaw), 0, -Math.cos(this.player.yaw));
+      const right = new THREE.Vector3(Math.cos(this.player.yaw), 0, -Math.sin(this.player.yaw));
+      const dir = new THREE.Vector3();
+      if (this.keys['KeyW'] || this.keys['ArrowUp']) dir.add(forward);
+      if (this.keys['KeyS'] || this.keys['ArrowDown']) dir.sub(forward);
+      if (this.keys['KeyD'] || this.keys['ArrowRight']) dir.add(right);
+      if (this.keys['KeyA'] || this.keys['ArrowLeft']) dir.sub(right);
+      if (dir.lengthSq() < 0.01) dir.copy(forward);
+      dir.normalize();
+
+      this.player.vel.x = dir.x * 24.5;
+      this.player.vel.z = dir.z * 24.5;
+      this.player.vel.y = Math.max(this.player.vel.y, 2.2);
+      if (this.weapons) this.weapons.fovKick = Math.max(this.weapons.fovKick, 4.2);
+      if (this.audio && this.audio.playDash) this.audio.playDash();
+    }
+
+    _updateMovementBadge() {
+      let el = document.getElementById('dash-speed-badge');
+      if (!el) {
+        el = document.createElement('div');
+        el.id = 'dash-speed-badge';
+        Object.assign(el.style, {
+          position: 'fixed',
+          right: '20px',
+          bottom: '54px',
+          padding: '6px 12px',
+          borderRadius: '4px',
+          background: 'rgba(10, 14, 22, 0.78)',
+          border: '1px solid rgba(68, 225, 255, 0.45)',
+          color: '#bfefff',
+          fontFamily: 'monospace, sans-serif',
+          fontSize: '12px',
+          fontWeight: 'bold',
+          pointerEvents: 'none',
+          zIndex: '42'
+        });
+        document.body.appendChild(el);
+      }
+      el.style.display = this.isPlaying ? 'block' : 'none';
+      const spd = Math.hypot(this.player.vel.x, this.player.vel.z);
+      const pips = (this.player.dashCharges >= 1 ? '■' : '□') + ' ' + (this.player.dashCharges >= 2 ? '■' : '□');
+      el.textContent = `[Q] DASH: ${pips} | ${spd.toFixed(1)} m/s`;
+      el.style.color = spd > 14.5 ? '#7ae582' : '#bfefff';
     }
 
     _createGlowSprite() {
@@ -1349,8 +1902,8 @@
         this.atmosphere = null;
       }
 
-      const mode = skyType === 'blokowisko' ? 'snow' : (skyType === 'space' ? 'space' : 'lava');
-      const count = mode === 'snow' ? 360 : (mode === 'space' ? 460 : 400);
+      const mode = skyType === 'blokowisko' ? 'snow' : (skyType === 'metro' ? 'metro' : (skyType === 'space' ? 'space' : 'lava'));
+      const count = mode === 'metro' ? 220 : (mode === 'snow' ? 360 : (mode === 'space' ? 460 : 400));
       const positions = new Float32Array(count * 3);
       const colors = new Float32Array(count * 3);
       const meta = new Float32Array(count * 4);
@@ -1372,6 +1925,18 @@
           meta[i * 4] = 0.35 + (Math.random() - 0.5) * 0.45;     // lekki wiatr X
           meta[i * 4 + 1] = -(1.35 + Math.random() * 1.35);      // spokojne opadanie Y
           meta[i * 4 + 2] = 0.20 + (Math.random() - 0.5) * 0.45; // lekki wiatr Z
+          meta[i * 4 + 3] = Math.random() * Math.PI * 2;
+        } else if (mode === 'metro') {
+          // Lekki pył w powietrzu podziemnej stacji metra (Y: 0.3..10.5)
+          positions[i * 3] = (Math.random() - 0.5) * 96;
+          positions[i * 3 + 1] = 0.3 + Math.random() * 10.2;
+          positions[i * 3 + 2] = (Math.random() - 0.5) * 120;
+          const pick = Math.random();
+          if (pick < 0.6) col.setHex(0x9cb8cc);
+          else col.setHex(0xffd28a);
+          meta[i * 4] = (Math.random() - 0.5) * 0.28;
+          meta[i * 4 + 1] = (Math.random() - 0.5) * 0.14;
+          meta[i * 4 + 2] = (Math.random() - 0.5) * 0.28;
           meta[i * 4 + 3] = Math.random() * Math.PI * 2;
         } else if (mode === 'space') {
           positions[i * 3] = (Math.random() - 0.5) * 150;
@@ -1466,6 +2031,12 @@
           else if (positions[idx] < -76) positions[idx] = 76;
           if (positions[idx + 2] > 76) positions[idx + 2] = -76;
           else if (positions[idx + 2] < -76) positions[idx + 2] = 76;
+        } else if (mode === 'metro') {
+          positions[idx] += (meta[mIdx] + Math.sin(time * 0.5 + phase) * 0.12) * dt;
+          positions[idx + 1] += (meta[mIdx + 1] + Math.cos(time * 0.6 + phase) * 0.08) * dt;
+          positions[idx + 2] += (meta[mIdx + 2] + Math.cos(time * 0.5 + phase) * 0.12) * dt;
+          if (positions[idx + 1] > 10.6) positions[idx + 1] = 0.3;
+          else if (positions[idx + 1] < 0.2) positions[idx + 1] = 10.4;
         } else if (mode === 'space') {
           positions[idx] += (meta[mIdx] + Math.sin(time * 0.6 + phase) * 0.18) * dt;
           positions[idx + 1] += (meta[mIdx + 1] + Math.cos(time * 0.8 + phase) * 0.14) * dt;
@@ -1512,7 +2083,7 @@
       }
 
       this.bloodDecals = [];
-      this.skyDome = this.tex.createSkyDome(cfg.skyType);
+      this.skyDome = this.tex.createSkyDome(cfg.skyType === 'metro' ? 'blokowisko' : cfg.skyType);
       this.scene.add(this.skyDome);
       this._updateEnvironmentMap(cfg.skyType);
       this.scene.fog = new THREE.FogExp2(cfg.fogColor, cfg.fogDensity);
@@ -1522,6 +2093,11 @@
         this.hemiLight.groundColor.setHex(0x2a3e6b);
         this.baseHemiIntensity = 1.25;
         this.baseDirIntensity = 0.95;
+      } else if (cfg.skyType === 'metro') {
+        this.hemiLight.color.setHex(0x9ac4de);
+        this.hemiLight.groundColor.setHex(0x1f252e);
+        this.baseHemiIntensity = 0.58;
+        this.baseDirIntensity = 0.28;
       } else if (cfg.skyType === 'blokowisko') {
         this.hemiLight.color.setHex(0x88a4cc);
         this.hemiLight.groundColor.setHex(0x232830);
@@ -1536,6 +2112,8 @@
 
       if (cfg.id === 'kosmos') {
         this.map = new Quake.MapKosmos(this.scene, this.tex);
+      } else if (cfg.id === 'metro' && Quake.MapMetro) {
+        this.map = new Quake.MapMetro(this.scene, this.tex);
       } else if (cfg.id === 'blokowisko' && Quake.MapBlokowisko) {
         this.map = new Quake.MapBlokowisko(this.scene, this.tex);
       } else {
@@ -1550,6 +2128,8 @@
 
       this.physics.map = this.map;
       this.enemies.map = this.map;
+      if (this.bots) this.bots.map = this.map;
+      if (this.audio && this.audio.setAmbient) this.audio.setAmbient(cfg.id);
       this._rebuildAtmosphere(cfg.skyType);
 
       const label = document.getElementById('minimap-label');
@@ -1579,6 +2159,61 @@
 
       this.setLightStrength(this.lightStrength);
       this._initCombatOverlay();
+      this._injectNewUIControls();
+    }
+
+    _injectNewUIControls() {
+      // 1. Dodaj 4. arenę "Stacja Metra '96" do listy wyboru map
+      const mapSel = document.getElementById('select-map');
+      if (mapSel && Quake.MapMetro && !mapSel.querySelector('option[value="metro"]')) {
+        const opt = document.createElement('option');
+        opt.value = 'metro';
+        opt.textContent = "Stacja Metra '96 (Podziemia + Pociągi)";
+        mapSel.appendChild(opt);
+      }
+
+      // 2. Dodaj przycisk TRYB SKIRMISH (BOTY AI) obok przycisku Solo
+      const btnSolo = document.getElementById('btn-solo');
+      if (btnSolo && !document.getElementById('btn-skirmish')) {
+        const btnSkirm = document.createElement('button');
+        btnSkirm.id = 'btn-skirmish';
+        btnSkirm.className = btnSolo.className || 'btn';
+        btnSkirm.textContent = 'SKIRMISH (5 BOTÓW AI)';
+        btnSkirm.style.background = 'linear-gradient(135deg, #1b6ca8, #38a6ff)';
+        btnSkirm.style.borderColor = '#66e0ff';
+        btnSkirm.style.marginTop = '6px';
+        btnSolo.insertAdjacentElement('afterend', btnSkirm);
+        btnSkirm.addEventListener('click', () => this._startSkirmish());
+      }
+
+      // 3. Dodaj suwaki głośności SFX i Muzyki pod suwakiem oświetlenia
+      const lightInput = document.getElementById('input-light');
+      if (lightInput && !document.getElementById('input-sfx')) {
+        const parentRow = lightInput.closest('.form-row') || lightInput.parentElement;
+        if (parentRow && parentRow.parentElement) {
+          const sfxRow = document.createElement('div');
+          sfxRow.className = 'form-row';
+          sfxRow.innerHTML = `<label for="input-sfx">Głośność efektów (SFX): <span id="sfx-val">${Math.round(this.audio.sfxVol * 100)}%</span></label>
+            <input type="range" id="input-sfx" min="0" max="1" step="0.05" value="${this.audio.sfxVol.toFixed(2)}" />`;
+
+          const musRow = document.createElement('div');
+          musRow.className = 'form-row';
+          musRow.innerHTML = `<label for="input-music">Głośność muzyki: <span id="music-val">${Math.round(this.audio.musicVol * 100)}%</span></label>
+            <input type="range" id="input-music" min="0" max="1" step="0.05" value="${this.audio.musicVol.toFixed(2)}" />`;
+
+          parentRow.insertAdjacentElement('afterend', musRow);
+          parentRow.insertAdjacentElement('afterend', sfxRow);
+
+          document.getElementById('input-sfx').addEventListener('input', (e) => {
+            this.audio.setSfxVolume(e.target.value);
+            document.getElementById('sfx-val').textContent = Math.round(e.target.value * 100) + '%';
+          });
+          document.getElementById('input-music').addEventListener('input', (e) => {
+            this.audio.setMusicVolume(e.target.value);
+            document.getElementById('music-val').textContent = Math.round(e.target.value * 100) + '%';
+          });
+        }
+      }
     }
 
     _bindEvents() {
@@ -1591,6 +2226,9 @@
         }
         if (e.code === 'KeyF' && !e.repeat && this.isPlaying && !this.paused) {
           this._toggleFlashlight();
+        }
+        if ((e.code === 'KeyQ' || e.code === 'KeyE') && !e.repeat && this.isPlaying && !this.paused && this.player.alive) {
+          this._triggerDash();
         }
         if (['Digit1', 'Digit2', 'Digit3', 'Digit4', 'Digit5'].includes(e.code)) {
           const slot = Number(e.code.replace('Digit', ''));
@@ -1619,22 +2257,48 @@
         this._updateWeaponUI();
       });
 
+      this.canvas.addEventListener('contextmenu', (e) => e.preventDefault());
+
       document.addEventListener('mousedown', (e) => {
-        if (e.button === 0 && this.isPlaying && !this.paused) {
+        if (!this.isPlaying || this.paused) return;
+        if (e.button === 0) {
           this.mouseDown = true;
           if (document.pointerLockElement !== this.canvas) {
             this.canvas.requestPointerLock();
+          }
+        } else if (e.button === 2 && this.player.alive) {
+          this.rightMouseDown = true;
+          const eyePos = this.player.pos.clone().add(new THREE.Vector3(0, Quake.CONFIG.PLAYER.EYE_HEIGHT, 0));
+          const forward = new THREE.Vector3(0, 0, -1).applyEuler(new THREE.Euler(this.player.pitch, this.player.yaw, 0, 'YXZ'));
+          const targets = this._collectTargets();
+          if (this.weapons.altFire) {
+            const didAlt = this.weapons.altFire(
+              eyePos,
+              forward,
+              this.player.quadTimer > 0,
+              targets,
+              this.player.pos,
+              (t, dmg, pt) => this._onTargetHit(t, dmg, pt),
+              (netShot) => { if (this.mode === 'turniej') this.network.broadcast({ type: 'shoot', ...netShot }); },
+              (msg, col) => this._showPickupToast(msg, col)
+            );
+            if (didAlt) this.crosshairSpread = Math.min(1.0, this.crosshairSpread + 0.55);
           }
         }
       });
 
       document.addEventListener('mouseup', (e) => {
         if (e.button === 0) this.mouseDown = false;
+        if (e.button === 2) {
+          this.rightMouseDown = false;
+          if (this.weapons && this.weapons.setZoom) this.weapons.setZoom(false);
+        }
       });
 
       document.addEventListener('mousemove', (e) => {
         if (document.pointerLockElement !== this.canvas || !this.isPlaying || this.paused) return;
-        const factor = 0.0022 * this.sensitivity;
+        const zoomScale = (this.weapons && this.weapons.zoomFactor) ? (1 - this.weapons.zoomFactor * 0.55) : 1.0;
+        const factor = 0.0022 * this.sensitivity * zoomScale;
         this.player.yaw -= e.movementX * factor;
         this.player.pitch = THREE.MathUtils.clamp(
           this.player.pitch - e.movementY * factor,
@@ -1681,7 +2345,9 @@
       document.getElementById('btn-resume').addEventListener('click', () => this._resumeGame());
 
       document.getElementById('btn-rematch').addEventListener('click', () => {
-        if (this.network.isHost) {
+        if (this.mode === 'skirmish') {
+          this._startSkirmish();
+        } else if (this.network.isHost) {
           this.network.startRematch();
         } else {
           this._pushFeed('Oczekiwanie na rozpoczęcie nowej rundy przez Hosta...');
@@ -1760,6 +2426,7 @@
       this.player.deaths = 0;
       this._respawnPlayer();
 
+      if (this.bots) this.bots.clear();
       this.enemies.clear();
       this.enemies.spawnWave(1);
       this._announce(`FALA 1 — ${Quake.CONFIG.MAPS[this.currentMapId].name.toUpperCase()}`);
@@ -1769,6 +2436,7 @@
     async _startTurniej(asHost) {
       this._readProfile();
       this.audio.init();
+      if (this.bots) this.bots.clear();
       this.enemies.clear();
       this._clearRemotePlayers();
 
@@ -1793,6 +2461,151 @@
       this._respawnPlayer();
       this._announce(`TURNIEJ: ${this.network.roomName.toUpperCase()}`);
       this._enterArena();
+    }
+
+
+    _startSkirmish() {
+      this._readProfile();
+      this.audio.init();
+      this.network.disconnect();
+      this._clearRemotePlayers();
+      this.enemies.clear();
+
+      const chosenMap = document.getElementById('select-map').value || Quake.CONFIG.DEFAULT_MAP;
+      if (chosenMap !== this.currentMapId) {
+        this._loadMap(chosenMap);
+      }
+      if (!this.bots && Quake.BotManager) {
+        this.bots = new Quake.BotManager(this.scene, this.map, this.physics, this.particles, this.audio);
+      }
+      if (!this.bots) {
+        this._pushFeed('Nie załadowano modułu bots.js!');
+        return;
+      }
+
+      const limitSel = document.getElementById('select-limit');
+      this.skirmishLimit = (limitSel && parseInt(limitSel.value, 10)) || 15;
+      this.mode = 'skirmish';
+      this.roundOver = false;
+      this.player.score = 0;
+      this.player.deaths = 0;
+      this._respawnPlayer();
+
+      this.bots.map = this.map;
+      this.bots.spawnBots(5);
+      this._updateSkirmishScoreboard();
+      this._announce(`SKIRMISH FFA — CEL: ${this.skirmishLimit} PKT!`);
+      this._enterArena();
+    }
+
+    _updateSkirmishScoreboard() {
+      if (!this.bots) return;
+      const roster = this.bots.getRoster(this.profile, this.player.score, this.player.deaths);
+      roster.sort((a, b) => b.score - a.score || a.deaths - b.deaths);
+      const tbody = document.getElementById('scoreboard-body');
+      if (!tbody) return;
+      tbody.innerHTML = '';
+      roster.forEach((p, idx) => {
+        const tr = document.createElement('tr');
+        if (p.id === 'player') tr.className = 'sb-row-self';
+        tr.innerHTML = `
+          <td>${idx + 1}</td>
+          <td><span class="player-dot" style="background:${p.color}"></span>${p.nick}</td>
+          <td><strong>${p.score}</strong></td>
+          <td>${p.deaths}</td>
+          <td>${p.tag}</td>
+        `;
+        tbody.appendChild(tr);
+      });
+      const info = document.getElementById('sb-room-info');
+      if (info) info.textContent = `SKIRMISH (BOTY AI) | LIMIT: ${this.skirmishLimit} PKT`;
+    }
+
+    _onCarExploded(carItem) {
+      const radius = 8.5;
+      const pos = carItem.pos;
+      // Obrażenia obszarowe dla wrogów, botów, gracza i reakcja łańcuchowa beczek/innych aut!
+      if (this.mode === 'solo' && this.enemies) {
+        for (const e of this.enemies.enemies) {
+          if (!e.alive) continue;
+          const d = pos.distanceTo(e.pos);
+          if (d <= radius) {
+            const push = e.pos.clone().sub(pos).normalize();
+            this.enemies.damageEnemy(e, Math.round(135 * (1 - d / radius)), (killed) => {
+              this.player.score += killed.def.score;
+              this._pushFeed(`Eksplozja auta zniszczyła: ${killed.def.name} (+${killed.def.score} pkt)`);
+            }, push);
+          }
+        }
+      } else if (this.mode === 'skirmish' && this.bots) {
+        for (const b of this.bots.bots) {
+          if (!b.alive) continue;
+          const d = pos.distanceTo(b.pos);
+          if (d <= radius) {
+            this.bots.damageBot(b, Math.round(130 * (1 - d / radius)), 'player', this.profile.nick, this._getSkirmishCallbacks());
+          }
+        }
+      }
+
+      const selfDist = pos.distanceTo(this.player.pos);
+      if (selfDist <= radius) {
+        this._takeDamage(Math.round(85 * (1 - selfDist / radius)), 'Wybuch Samochodu', false, false, pos);
+      }
+      if (this.weapons && selfDist < 16) {
+        this.weapons.shakeMag = Math.max(this.weapons.shakeMag, (1 - selfDist / 16) * 0.11);
+      }
+
+      // Reakcja łańcuchowa sąsiednich beczek i samochodów
+      if (this.map && this.map.barrels) {
+        this.map.barrels.forEach((other, idx) => {
+          if (other.alive && pos.distanceTo(other.pos) < 6.5) {
+            setTimeout(() => this._detonateBarrel(idx, true), 150);
+          }
+        });
+      }
+      if (this.map && this.map.destructibles) {
+        for (const dItem of this.map.destructibles) {
+          if (dItem !== carItem && dItem.alive && dItem.kind === 'car' && pos.distanceTo(dItem.pos) < 8.0) {
+            setTimeout(() => {
+              if (this.map && this.map.damageDestructible) {
+                this.map.damageDestructible(dItem, 65, this.particles, this.audio, (c) => this._onCarExploded(c));
+              }
+            }, 220);
+          }
+        }
+      }
+    }
+
+    _getSkirmishCallbacks() {
+      return {
+        onPlayerScore: (killedBot) => {
+          this.player.score += 1;
+          this._pushFeed(`Wyeliminowałeś bota: ${killedBot.nick} (+1 pkt)`);
+          this._updateSkirmishScoreboard();
+          if (this.player.score >= this.skirmishLimit) {
+            this._showVictory(this.profile.nick, this.player.score);
+          }
+        },
+        onBotKill: (killerBot, victimBot) => {
+          this._pushFeed(`${killerBot.nick} wyeliminował ${victimBot.nick}`);
+          this._updateSkirmishScoreboard();
+          if (killerBot.score >= this.skirmishLimit) {
+            this._showVictory(killerBot.nick, killerBot.score);
+          }
+        },
+        onPlayerDamaged: (dmg, attackerNick, attackerPos, attackerBot) => {
+          const wasAlive = this.player.alive;
+          this._takeDamage(dmg, attackerNick, false, false, attackerPos);
+          if (wasAlive && !this.player.alive && attackerBot) {
+            attackerBot.score += 1;
+            this._updateSkirmishScoreboard();
+            if (attackerBot.score >= this.skirmishLimit) {
+              this._showVictory(attackerBot.nick, attackerBot.score);
+            }
+          }
+        },
+        onFeed: (msg) => this._pushFeed(msg)
+      };
     }
 
     _enterArena() {
@@ -1936,6 +2749,7 @@
           this.network.reportElimination(killerId, this.network.myId);
         } else {
           this._pushFeed(`Pokonał Cię: ${sourceNameOrId}`);
+          if (this.mode === 'skirmish') this._updateSkirmishScoreboard();
         }
       }
     }
@@ -1991,10 +2805,27 @@
         for (const e of this.enemies.enemies) {
           if (e.alive) list.push(e);
         }
+      } else if (this.mode === 'skirmish' && this.bots) {
+        for (const b of this.bots.bots) {
+          if (b.alive) list.push(b);
+        }
+      } else if (this.mode === 'skirmish' && this.bots) {
+        for (const b of this.bots.bots) {
+          if (!b.alive) continue;
+          ctx.fillStyle = b.colorHex;
+          ctx.beginPath();
+          ctx.arc((b.basePos.x + half) * scale, (b.basePos.z + half) * scale, 3.5, 0, Math.PI * 2);
+          ctx.fill();
+        }
       } else if (this.mode === 'turniej') {
         this.remotePlayers.forEach((rp) => {
           if (rp.alive) list.push(rp);
         });
+      }
+      if (this.map && this.map.destructibles) {
+        for (const d of this.map.destructibles) {
+          if (d.alive) list.push(d);
+        }
       }
       this.map.barrels.forEach((b, idx) => {
         if (b.alive) {
@@ -2030,6 +2861,11 @@
           this.player.score += killed.def.score;
           this._pushFeed(`Wyeliminowano: ${killed.def.name} (+${killed.def.score} pkt)`);
         }, knockDir);
+      } else if (target.kind === 'bot' && this.bots) {
+        if (target.basePos) this._spawnBloodDecal(target.basePos, 0.70);
+        this.bots.damageBot(target, damage, 'player', this.profile.nick, this._getSkirmishCallbacks());
+      } else if ((target.kind === 'car' || target.kind === 'lamp') && this.map && this.map.damageDestructible) {
+        this.map.damageDestructible(target, damage, this.particles, this.audio, (car) => this._onCarExploded(car));
       } else if (target.kind === 'player') {
         this.network.broadcast({
           type: 'hit',
@@ -2129,6 +2965,8 @@
       const badge = document.getElementById('mode-badge');
       if (this.mode === 'solo') {
         badge.textContent = `TRYB: SOLO (FALA ${this.enemies.wave})`;
+      } else if (this.mode === 'skirmish') {
+        badge.textContent = `SKIRMISH FFA (CEL: ${this.skirmishLimit} PKT)`;
       } else if (this.mode === 'turniej') {
         badge.textContent = `TURNIEJ: ${this.network.roomName} (CEL: ${this.network.scoreLimit} PKT)`;
       }
@@ -2209,7 +3047,7 @@
       const elapsed = now / 1000;
 
       if (this.map) {
-        this.map.update(dt, elapsed, this.camera.position);
+        this.map.update(dt, elapsed, this.camera.position, this.particles, this.audio, (car) => this._onCarExploded(car));
         // Zachowaj mnożnik siły oświetlenia również dla migoczących pochodni i latarń
         if (this.map.torchLights) {
           for (const t of this.map.torchLights) {
@@ -2293,6 +3131,8 @@
             }
           );
           this._resolveEnemyCollisions(dt, enemyPrev);
+        } else if (this.mode === 'skirmish' && this.bots) {
+          this.bots.update(dt, this.player, this._getSkirmishCallbacks());
         } else if (this.mode === 'turniej') {
           this.remotePlayers.forEach((rp) => rp.update(dt));
           this.netSyncTimer -= dt;
@@ -2331,6 +3171,19 @@
 
       this._drawCombatOverlay(dt);
       this._updateFlashlightBadge();
+      this._updateMovementBadge();
+      if (this.audio) {
+        if (this.audio.updateListener) this.audio.updateListener(this.camera, dt);
+        if (this.audio.setCombatIntensity) {
+          let inten = 0;
+          if (this.isPlaying && !this.paused && !this.roundOver) {
+            const activeWave = (this.mode === 'solo' && this.enemies && this.enemies.enemies.some((e) => e.alive))
+              || this.mode === 'skirmish' || this.mode === 'turniej';
+            if (activeWave) inten = (this.player.hp < 35 || this.player.quadTimer > 0) ? 2 : 1;
+          }
+          this.audio.setCombatIntensity(inten);
+        }
+      }
 
       if (this.composer && this.bloomEnabled) {
         this.composer.render(dt);
@@ -2355,29 +3208,68 @@
         this.player.jumpPadTimer = Math.max(0, this.player.jumpPadTimer - dt);
       }
 
-      const speed = this.keys['ShiftLeft'] ? cfg.SPRINT_SPEED : cfg.MOVE_SPEED;
-      if (moveDir.lengthSq() > 0) {
-        moveDir.normalize();
-        if (this.player.grounded) {
-          this.player.vel.x = moveDir.x * speed;
-          this.player.vel.z = moveDir.z * speed;
-          this.player.walkBob += dt * 13;
-        } else if (this.player.jumpPadTimer <= 0) {
-          this.player.vel.x = THREE.MathUtils.lerp(this.player.vel.x, moveDir.x * speed, dt * 3.0);
-          this.player.vel.z = THREE.MathUtils.lerp(this.player.vel.z, moveDir.z * speed, dt * 3.0);
+      // Regeneracja ładunków Dasha [Q] (maks. 2 ładunki, co 2.5 s)
+      if (this.player.dashCharges < 2) {
+        this.player.dashRegen += dt;
+        if (this.player.dashRegen >= 2.5) {
+          this.player.dashRegen = 0;
+          this.player.dashCharges += 1;
         }
-      } else if (this.player.grounded) {
-        this.player.vel.x *= 0.78;
-        this.player.vel.z *= 0.78;
-      } else if (this.player.jumpPadTimer <= 0) {
-        const airDrag = Math.pow(0.85, dt);
-        this.player.vel.x *= airDrag;
-        this.player.vel.z *= airDrag;
+      }
+      if (this.player.dashActiveTimer > 0) {
+        this.player.dashActiveTimer = Math.max(0, this.player.dashActiveTimer - dt);
+      }
+
+      // Okno Bunny-Hoppingu (0.19 s od lądowania zachowuje pęd i przyspiesza przy strafe-jump!)
+      if (this.player.grounded && !this.player.wasGrounded) {
+        this.player.bunnyWindow = 0.19;
+      }
+      this.player.wasGrounded = this.player.grounded;
+      if (this.player.bunnyWindow > 0) {
+        this.player.bunnyWindow = Math.max(0, this.player.bunnyWindow - dt);
+      }
+
+      const speed = this.keys['ShiftLeft'] ? cfg.SPRINT_SPEED : cfg.MOVE_SPEED;
+      const curHorizSpd = Math.hypot(this.player.vel.x, this.player.vel.z);
+
+      if (this.player.dashActiveTimer <= 0) {
+        if (moveDir.lengthSq() > 0) {
+          moveDir.normalize();
+          if (this.player.grounded) {
+            // Jeśli gracz dopiero wylądował (okno bunny-hop), zachowaj wyższą prędkość
+            const keepSpd = (this.player.bunnyWindow > 0 && curHorizSpd > speed)
+              ? Math.min(cfg.SPRINT_SPEED * 1.65, curHorizSpd)
+              : speed;
+            this.player.vel.x = moveDir.x * keepSpd;
+            this.player.vel.z = moveDir.z * keepSpd;
+            this.player.walkBob += dt * 13;
+          } else if (this.player.jumpPadTimer <= 0) {
+            // Strafe-jumping w powietrzu (Quake air-accel!)
+            const wishSpd = Math.max(speed, Math.min(cfg.SPRINT_SPEED * 1.65, curHorizSpd + dt * 4.2));
+            this.player.vel.x = THREE.MathUtils.lerp(this.player.vel.x, moveDir.x * wishSpd, dt * 3.4);
+            this.player.vel.z = THREE.MathUtils.lerp(this.player.vel.z, moveDir.z * wishSpd, dt * 3.4);
+          }
+        } else if (this.player.grounded) {
+          this.player.vel.x *= 0.78;
+          this.player.vel.z *= 0.78;
+        } else if (this.player.jumpPadTimer <= 0) {
+          const airDrag = Math.pow(0.92, dt);
+          this.player.vel.x *= airDrag;
+          this.player.vel.z *= airDrag;
+        }
       }
 
       if (this.keys['Space'] && this.player.grounded) {
+        // Rytmiczny bunny-hop dodaje lekki bonus pędu przy wybiciu!
+        if (this.player.bunnyWindow > 0 && moveDir.lengthSq() > 0 && curHorizSpd >= speed * 0.9) {
+          const boosted = Math.min(cfg.SPRINT_SPEED * 1.65, Math.max(curHorizSpd * 1.12, speed * 1.14));
+          const dirN = moveDir.clone().normalize();
+          this.player.vel.x = dirN.x * boosted;
+          this.player.vel.z = dirN.z * boosted;
+        }
         this.player.vel.y = cfg.JUMP_FORCE;
         this.player.grounded = false;
+        this.player.bunnyWindow = 0;
         this.audio.playJump();
       }
 
@@ -2442,9 +3334,26 @@
     }
   }
 
+  function loadOptionalModule(src, checkFn) {
+    if (checkFn()) return Promise.resolve();
+    return new Promise((resolve) => {
+      const s = document.createElement('script');
+      s.src = src;
+      s.async = false;
+      s.onload = () => resolve();
+      s.onerror = () => {
+        console.warn('Opcjonalny moduł niedostępny pod ścieżką:', src);
+        resolve();
+      };
+      document.head.appendChild(s);
+    });
+  }
+
   window.addEventListener('DOMContentLoaded', async () => {
     try {
       await window.Quake._threeReady;
+      await loadOptionalModule('js/world/map-metro.js', () => Boolean(window.Quake.MapMetro));
+      await loadOptionalModule('js/gameplay/bots.js', () => Boolean(window.Quake.BotManager));
       window.Quake.game = new Game();
     } catch (err) {
       console.error(err);

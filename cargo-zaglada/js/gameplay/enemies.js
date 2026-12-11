@@ -405,6 +405,13 @@
         bladeHot: new THREE.MeshStandardMaterial({
           color: 0xff7722, emissive: new THREE.Color(0xff4400), emissiveIntensity: 1.15, roughness: 0.25, metalness: 0.75
         }),
+        gargoyleChitin: new THREE.MeshStandardMaterial({ color: 0x2a303b, roughness: 0.42, metalness: 0.65 }),
+        wingMembrane: new THREE.MeshStandardMaterial({
+          color: 0x1e3836, emissive: new THREE.Color(0x0a2624), emissiveIntensity: 0.45,
+          roughness: 0.65, metalness: 0.2, side: THREE.DoubleSide
+        }),
+        fiendHide: new THREE.MeshStandardMaterial({ color: 0x6b2620, roughness: 0.72, metalness: 0.14 }),
+        glowGreen: new THREE.MeshBasicMaterial({ color: 0x44ff99 }),
         shadow: new THREE.MeshBasicMaterial({
           map: this.getBlobShadowTexture(),
           transparent: true,
@@ -500,6 +507,38 @@
           radius: 0.98,
           height: 2.55,
           projColor: 0x66e8ff
+        },
+        gargoyle: {
+          id: 'gargoyle',
+          name: 'Gargulec',
+          hp: 85,
+          speed: 6.8,
+          damage: 13,
+          range: 34,
+          meleeRange: 2.6,
+          fireRate: 1.55,
+          windup: 0.36,
+          score: 180,
+          radius: 0.74,
+          height: 1.75,
+          flying: true,
+          projColor: 0x44ff99
+        },
+        fiend: {
+          id: 'fiend',
+          name: 'Łowca',
+          hp: 105,
+          speed: 8.6,
+          damage: 18,
+          range: 16,
+          meleeRange: 2.6,
+          fireRate: 1.10,
+          windup: 0.24,
+          score: 190,
+          radius: 0.68,
+          height: 1.50,
+          pouncer: true,
+          projColor: 0xff3b22
         }
       };
     }
@@ -548,12 +587,16 @@
 
       // Skład fali skalowany do numeru fali
       const types = [];
-      const gruntCount = Math.min(8, 3 + this.wave);
-      const ogreCount = this.wave >= 2 ? Math.min(4, Math.floor(this.wave / 2) + 1) : 1;
-      const knightCount = this.wave >= 2 ? Math.min(4, Math.floor((this.wave + 1) / 2)) : 0;
-      const shamblerCount = this.wave >= 3 ? Math.min(3, Math.floor((this.wave - 1) / 2)) : 0;
+      const gruntCount = Math.min(6, 2 + this.wave);
+      const fiendCount = Math.min(4, 1 + Math.floor(this.wave / 2));
+      const gargoyleCount = Math.min(4, 1 + Math.floor(this.wave / 2));
+      const ogreCount = this.wave >= 2 ? Math.min(3, Math.floor(this.wave / 2) + 1) : 1;
+      const knightCount = this.wave >= 2 ? Math.min(3, Math.floor((this.wave + 1) / 2)) : 0;
+      const shamblerCount = this.wave >= 3 ? Math.min(2, Math.floor((this.wave - 1) / 2)) : 0;
 
       for (let i = 0; i < gruntCount; i++) types.push('grunt');
+      for (let i = 0; i < fiendCount; i++) types.push('fiend');
+      for (let i = 0; i < gargoyleCount; i++) types.push('gargoyle');
       for (let i = 0; i < ogreCount; i++) types.push('ogre');
       for (let i = 0; i < knightCount; i++) types.push('knight');
       for (let i = 0; i < shamblerCount; i++) types.push('shambler');
@@ -576,6 +619,10 @@
       const hpScale = 1 + Math.max(0, this.wave - 1) * 0.08;
       const maxHp = Math.round(def.hp * hpScale);
 
+      if (def.flying) {
+        pos = pos.clone();
+        pos.y += 3.6;
+      }
       const rig = this._buildEnemyMesh(type, def);
       rig.root.position.copy(pos);
       this.scene.add(rig.root);
@@ -611,7 +658,15 @@
         smokeTimer: 0,
         walkPhase: Math.random() * Math.PI * 2,
         strafeDir: Math.random() > 0.5 ? 1 : -1,
-        strafeTimer: 1.5 + Math.random() * 2.0
+        strafeTimer: 1.5 + Math.random() * 2.0,
+        flying: Boolean(def.flying),
+        pouncer: Boolean(def.pouncer),
+        pounceCooldown: 1.2 + Math.random() * 1.2,
+        pouncing: false,
+        pounceVel: new THREE.Vector3(),
+        pounceHitDone: false,
+        hoverPhase: Math.random() * Math.PI * 2,
+        stepSoundTimer: 0.4 + Math.random() * 0.6
       };
 
       this._redrawHealthBar(enemy);
@@ -641,6 +696,8 @@
       if (type === 'grunt') primaryMat = this.assets.getGruntArmorMaterial(isBlok).clone();
       else if (type === 'ogre') primaryMat = this.assets.getOgreSkinMaterial().clone();
       else if (type === 'knight') primaryMat = this.assets.getKnightPlateMaterial().clone();
+      else if (type === 'gargoyle') primaryMat = common.gargoyleChitin.clone();
+      else if (type === 'fiend') primaryMat = common.fiendHide.clone();
       else primaryMat = this.assets.getShamblerFurMaterial().clone();
 
       const rustMat = this.assets.getRustedIronMaterial();
@@ -667,6 +724,9 @@
         capeSegments: [],
         swordBladeMat: null,
         jawPivot: null,
+        wingL: null,
+        wingR: null,
+        tailPivot: null,
         lightningArcs: []
       };
 
@@ -1151,7 +1211,7 @@
       //    złożona z nachodzących na siebie mas mięśniowo-futrzanych,
       //    z szerokim, rozwartym pyskiem pełnym krzywych kłów i długimi, zakrzywionymi pazurami
       // =====================================================
-      else {
+      else if (type === 'shambler') {
         const hipY = 1.06;
 
         // Masywne, zwierzęce nogi z szerokimi łapami i zakrzywionymi pazurami (zamiast butów)
@@ -1433,6 +1493,178 @@
         }
       }
 
+      // =====================================================
+      // 5. GARGULEC (GARGOYLE) — Latający cyber-drapieżnik ze skrzydłami,
+      //    ogonem z kolcem i podwójnym działkiem energetycznym
+      // =====================================================
+      else if (type === 'gargoyle') {
+        shadowDisc.visible = false;
+
+        const torso = new THREE.Group();
+        torso.position.set(0, 0.95, 0);
+        bodyRoot.add(torso);
+        rig.torsoPivot = torso;
+
+        // Smukły, opancerzony chitynowy tułów pochylony jak drapieżny ptak
+        const chest = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.18, 0.86, 8), primaryMat);
+        chest.rotation.x = 0.42; chest.castShadow = true;
+        const spine = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.56, 0.24), common.darkSteel);
+        spine.position.set(0, 0.14, -0.18); spine.rotation.x = 0.42;
+        const core = new THREE.Mesh(new THREE.OctahedronGeometry(0.16, 0), common.glowGreen);
+        core.position.set(0, 0.05, 0.26);
+        torso.add(chest, spine, core);
+
+        // Rogata głowa z jarzącymi się turkusowo-zielonymi ślepiami i ostrym dziobem/szczęką
+        const head = new THREE.Group();
+        head.position.set(0, 0.48, 0.24);
+        torso.add(head);
+        rig.headPivot = head;
+
+        const skull = new THREE.Mesh(new THREE.DodecahedronGeometry(0.24, 0), primaryMat);
+        skull.scale.set(0.92, 0.88, 1.25);
+        const snout = new THREE.Mesh(new THREE.ConeGeometry(0.14, 0.34, 5), common.darkSteel);
+        snout.rotation.x = Math.PI / 2 + 0.15; snout.position.set(0, -0.05, 0.26);
+        head.add(skull, snout);
+
+        for (const sx of [-1, 1]) {
+          const eye = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.04, 0.05), common.glowGreen);
+          eye.position.set(sx * 0.11, 0.04, 0.20); eye.rotation.z = sx * 0.25;
+          const horn = new THREE.Mesh(new THREE.ConeGeometry(0.045, 0.42, 6), common.bone);
+          horn.position.set(sx * 0.16, 0.24, -0.06); horn.rotation.set(-0.65, 0, -sx * 0.38);
+          head.add(eye, horn);
+        }
+
+        // Dwa rozłożyste skrzydła błoniaste z kościanymi żebrami (machają w locie!)
+        const makeWing = (side) => {
+          const wPivot = new THREE.Group();
+          wPivot.position.set(side * 0.24, 0.26, -0.08);
+          // Ramię skrzydła
+          const spar1 = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.05, 0.85, 6), primaryMat);
+          spar1.rotation.z = -side * 1.15; spar1.position.set(side * 0.38, 0.18, -0.04);
+          const spar2 = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.035, 0.92, 6), primaryMat);
+          spar2.rotation.z = -side * 1.62; spar2.position.set(side * 1.12, 0.28, -0.10);
+          // Błona skrzydła z 2 nachodzących paneli
+          const mem1 = new THREE.Mesh(new THREE.BoxGeometry(0.82, 0.62, 0.025), common.wingMembrane);
+          mem1.position.set(side * 0.46, -0.06, -0.06); mem1.rotation.z = side * 0.18;
+          const mem2 = new THREE.Mesh(new THREE.BoxGeometry(0.84, 0.54, 0.025), common.wingMembrane);
+          mem2.position.set(side * 1.12, 0.02, -0.12); mem2.rotation.z = -side * 0.14;
+          const clawTip = new THREE.Mesh(new THREE.ConeGeometry(0.04, 0.22, 5), common.bone);
+          clawTip.position.set(side * 0.78, 0.40, 0.02); clawTip.rotation.z = -side * 0.4;
+          wPivot.add(spar1, spar2, mem1, mem2, clawTip);
+          return wPivot;
+        };
+        const wingL = makeWing(-1);
+        const wingR = makeWing(1);
+        torso.add(wingL, wingR);
+        rig.wingL = wingL; rig.wingR = wingR;
+
+        // Podwieszone szponiaste łapy z lufami plazmowymi
+        for (const sx of [-1, 1]) {
+          const talon = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.04, 0.48, 6), common.darkSteel);
+          talon.position.set(sx * 0.26, -0.36, 0.10); talon.rotation.x = -0.35;
+          const pod = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.055, 0.34, 6), common.gunMetal);
+          pod.rotation.x = Math.PI / 2; pod.position.set(sx * 0.30, -0.22, 0.26);
+          torso.add(talon, pod);
+        }
+
+        // Biczowaty ogon z ostrym kolcem
+        const tailPivot = new THREE.Group();
+        tailPivot.position.set(0, -0.34, -0.22);
+        const tail1 = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.028, 0.85, 6), primaryMat);
+        tail1.position.set(0, -0.32, -0.25); tail1.rotation.x = 0.65;
+        const stinger = new THREE.Mesh(new THREE.ConeGeometry(0.065, 0.28, 5), common.glowGreen);
+        stinger.position.set(0, -0.68, -0.52); stinger.rotation.x = Math.PI + 0.55;
+        tailPivot.add(tail1, stinger);
+        torso.add(tailPivot);
+        rig.tailPivot = tailPivot;
+      }
+
+      // =====================================================
+      // 6. ŁOWCA (FIEND) — Niska, błyskawiczna bestia skacząca na gracza,
+      //    na sprężystych tylnych łapach z dwoma ogromnymi sierpowymi ostrzami
+      // =====================================================
+      else {
+        const hipY = 0.78;
+        const legL = makeLeg(-0.28, hipY, 0.42, 0.42, 0.145, primaryMat, common.bloodFur, common.bloodClaw, common.bone);
+        const legR = makeLeg( 0.28, hipY, 0.42, 0.42, 0.145, primaryMat, common.bloodFur, common.bloodClaw, common.bone);
+        bodyRoot.add(legL.hip, legR.hip);
+        rig.legL = legL.hip; rig.kneeL = legL.knee;
+        rig.legR = legR.hip; rig.kneeR = legR.knee;
+
+        // Niski, mocno pochylony w przód drapieżny tułów
+        const torso = new THREE.Group();
+        torso.position.set(0, hipY + 0.08, 0.04);
+        torso.rotation.x = 0.52;
+        bodyRoot.add(torso);
+        rig.torsoPivot = torso;
+
+        const body = new THREE.Mesh(new THREE.CylinderGeometry(0.36, 0.24, 0.92, 9), primaryMat);
+        body.position.y = 0.42; body.scale.set(1.12, 1.0, 0.82); body.castShadow = true;
+        // Rząd kościanych kolców wzdłuż grzbietu!
+        const dorsalGeo = new THREE.ConeGeometry(0.065, 0.30, 5);
+        for (let k = 0; k < 4; k++) {
+          const sp = new THREE.Mesh(dorsalGeo, common.bone);
+          sp.position.set(0, 0.18 + k * 0.20, -0.28);
+          sp.rotation.x = -1.15;
+          torso.add(sp);
+        }
+        torso.add(body);
+
+        // Drapieżna głowa z rozwartą zębatą paszczą (bez oczu, jak klasyczny Fiend!)
+        const head = new THREE.Group();
+        head.position.set(0, 0.86, 0.20);
+        head.rotation.x = -0.35;
+        torso.add(head);
+        rig.headPivot = head;
+
+        const cranium = new THREE.Mesh(new THREE.DodecahedronGeometry(0.26, 0), primaryMat);
+        cranium.scale.set(1.05, 0.82, 1.32);
+        const jaw = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.14, 0.36), common.mawDark);
+        jaw.position.set(0, -0.10, 0.12);
+        head.add(cranium, jaw);
+        const fangGeo = new THREE.ConeGeometry(0.028, 0.14, 5);
+        for (const fx of [-0.11, -0.04, 0.04, 0.11]) {
+          const f = new THREE.Mesh(fangGeo, common.bone);
+          f.position.set(fx, -0.04, 0.28); f.rotation.x = Math.PI;
+          head.add(f);
+        }
+
+        // Dwa długie, kosowate przednie ramiona z ogromnymi zakrzywionymi szponami-ostrzami!
+        const makeBladeArm = (side) => {
+          const arm = new THREE.Group();
+          arm.position.set(side * 0.44, 0.72, 0.08);
+          arm.rotation.x = -0.58;
+          const up = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.10, 0.44, 7), primaryMat);
+          up.position.y = -0.22; up.castShadow = true;
+          const elbow = new THREE.Group();
+          elbow.position.y = -0.44; elbow.rotation.x = -0.68;
+          const fa = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.09, 0.44, 7), common.bloodFur);
+          fa.position.y = -0.22;
+          // Dwa gigantyczne kościano-krwiste ostrza jak kosy!
+          const scythe1 = new THREE.Mesh(new THREE.ConeGeometry(0.055, 0.62, 5), common.bone);
+          scythe1.position.set(side * 0.04, -0.66, 0.12); scythe1.rotation.x = Math.PI - 0.38;
+          const scythe2 = new THREE.Mesh(new THREE.ConeGeometry(0.045, 0.50, 5), common.bloodClaw);
+          scythe2.position.set(-side * 0.05, -0.60, 0.10); scythe2.rotation.x = Math.PI - 0.44;
+          elbow.add(fa, scythe1, scythe2);
+          arm.add(up, elbow);
+          return { arm, elbow };
+        };
+        const aL = makeBladeArm(-1);
+        const aR = makeBladeArm(1);
+        torso.add(aL.arm, aR.arm);
+        rig.armL = aL.arm; rig.elbowL = aL.elbow;
+        rig.armR = aR.arm; rig.elbowR = aR.elbow;
+
+        // Długi ogon równoważący skok
+        const tailPivot = new THREE.Group();
+        tailPivot.position.set(0, 0.05, -0.26);
+        const tail = new THREE.Mesh(new THREE.ConeGeometry(0.10, 0.95, 6), primaryMat);
+        tail.position.set(0, -0.25, -0.40); tail.rotation.x = -1.25;
+        tailPivot.add(tail);
+        torso.add(tailPivot);
+        rig.tailPivot = tailPivot;
+      }
+
       return rig;
     }
 
@@ -1674,13 +1906,27 @@
           this._spawnProjectile(origin, dShot.multiplyScalar(18.5), 0xff4414, e.def.damage, e.def.name, false, 0.20);
         }
       } else if (e.type === 'shambler') {
-        // Potężna wiązka błyskawic (błękitny promień z losowym przeskokiem)
+        if (this.audio && this.audio.play3D) this.audio.play3D('roar', e.basePos, 0.95);
         if (this.particles && this.particles.spawnBeam) {
           const mid = origin.clone().lerp(target, 0.5).add(new THREE.Vector3((Math.random() - 0.5) * 0.9, (Math.random() - 0.5) * 0.6, (Math.random() - 0.5) * 0.9));
           this.particles.spawnBeam(origin, mid, 0x80f2ff, 0.09, 0.26);
           this.particles.spawnBeam(mid, target, 0xd8fbff, 0.08, 0.26);
         }
         onPlayerDamage(e.def.damage, e.def.name, e.basePos);
+      } else if (e.type === 'gargoyle') {
+        // Podwójny wystrzał zielonych pocisków plazmowych z powietrza!
+        if (this.audio && this.audio.play3D) this.audio.play3D('plasma', e.basePos, 0.72);
+        const side = new THREE.Vector3(-dir.z, 0, dir.x).normalize();
+        for (const s of [-0.32, 0.32]) {
+          const pOrig = origin.clone().addScaledVector(side, s);
+          this._spawnProjectile(pOrig, dir.clone().multiplyScalar(23.5), 0x44ff99, e.def.damage, e.def.name, false, 0.17);
+        }
+      } else if (e.type === 'fiend') {
+        // Łowca rani z bliska pazurami; z dystansu wykonuje daleki skok (pounce) w update!
+        if (this.audio && this.audio.play3D) this.audio.play3D('fiend', e.basePos, 0.85);
+        if (dist <= e.def.meleeRange + 0.8) {
+          onPlayerDamage(e.def.damage, e.def.name, e.basePos);
+        }
       }
     }
 
@@ -1764,23 +2010,84 @@
           e.strafeTimer = 1.6 + Math.random() * 2.2;
         }
 
-        const preferDist = e.type === 'grunt' ? 8.5 : (e.type === 'shambler' ? 9.5 : 4.5);
+        const preferDist = e.type === 'gargoyle' ? 11.5
+          : (e.type === 'fiend' ? 1.8 : (e.type === 'grunt' ? 8.5 : (e.type === 'shambler' ? 9.5 : 4.5)));
         const moveVec = new THREE.Vector3();
-        if (!e.windingUp) {
-          if (horizDist > preferDist) {
-            moveVec.addScaledVector(dirXZ, e.def.speed);
-          } else if (horizDist < preferDist * 0.55 && e.type === 'grunt') {
-            moveVec.addScaledVector(dirXZ, -e.def.speed * 0.45);
+
+        if (e.pouncing) {
+          // Lot paraboliczny skaczącego Łowcy (Fiend Pounce!)
+          e.pounceVel.y -= 24.0 * dt;
+          e.basePos.x += e.pounceVel.x * dt;
+          e.basePos.y += e.pounceVel.y * dt;
+          e.basePos.z += e.pounceVel.z * dt;
+          if (!e.pounceHitDone && totalDist < 2.2) {
+            e.pounceHitDone = true;
+            onPlayerDamage(Math.round(e.def.damage * 1.35), e.def.name, e.basePos);
+            if (this.particles && this.particles.spawnBurst) {
+              this.particles.spawnBurst(playerPos.clone().add(new THREE.Vector3(0, 1.1, 0)), 0xff2218, 12, 7.0);
+            }
           }
-          if (horizDist < 16.0 && horizDist > 2.5) {
-            const rightXZ = new THREE.Vector3(-dirXZ.z, 0, dirXZ.x);
-            moveVec.addScaledVector(rightXZ, e.strafeDir * e.def.speed * 0.36);
+          if (e.pounceVel.y < 0 && e.basePos.y <= playerPos.y + 0.25) {
+            e.pouncing = false;
+            e.pounceCooldown = 2.1 + Math.random() * 1.1;
           }
+        } else {
+          // Łowca: wyzwalanie skoku (Pounce) z dystansu 5.5..14.5 m
+          if (e.pouncer) {
+            if (e.pounceCooldown > 0) e.pounceCooldown -= dt;
+            if (e.pounceCooldown <= 0 && horizDist > 5.5 && horizDist < 14.5 && Math.abs(playerPos.y - e.basePos.y) < 3.5) {
+              const eyeF = e.pos.clone().add(new THREE.Vector3(0, 0.2, 0));
+              const eyeT = playerPos.clone().add(new THREE.Vector3(0, 1.1, 0));
+              if (this._hasLineOfSight(eyeF, eyeT)) {
+                e.pouncing = true;
+                e.pounceHitDone = false;
+                e.pounceVel.set(dirXZ.x * 16.5, 8.8 + Math.max(0, (playerPos.y - e.basePos.y) * 1.2), dirXZ.z * 16.5);
+                if (this.audio && this.audio.play3D) this.audio.play3D('fiend', e.basePos, 0.92);
+              }
+            }
+          }
+
+          if (!e.pouncing && !e.windingUp) {
+            if (horizDist > preferDist) {
+              moveVec.addScaledVector(dirXZ, e.def.speed);
+            } else if (horizDist < preferDist * 0.55 && (e.type === 'grunt' || e.type === 'gargoyle')) {
+              moveVec.addScaledVector(dirXZ, -e.def.speed * 0.45);
+            }
+            if (horizDist < 18.0 && horizDist > 2.5) {
+              const rightXZ = new THREE.Vector3(-dirXZ.z, 0, dirXZ.x);
+              moveVec.addScaledVector(rightXZ, e.strafeDir * e.def.speed * (e.flying ? 0.58 : 0.36));
+            }
+          }
+
+          // Lot Gargulca: płynne utrzymywanie pułapu nad graczem (w Metrze pilnuje niskiego stropu!)
+          if (e.flying) {
+            const maxCeil = (this.map && this.map.id === 'metro') ? 8.6 : 16.5;
+            const targetAlt = THREE.MathUtils.clamp(
+              playerPos.y + 3.4 + Math.sin(this.time * 2.1 + e.hoverPhase) * 0.95,
+              2.4,
+              maxCeil
+            );
+            e.basePos.y = THREE.MathUtils.lerp(e.basePos.y, targetAlt, Math.min(1, dt * 2.4));
+          }
+
+          // Dodaj odrzut od trafień i wygaszaj go tarciem
+          e.basePos.x += (moveVec.x + e.vel.x) * dt;
+          e.basePos.z += (moveVec.z + e.vel.z) * dt;
         }
 
-        // Dodaj odrzut od trafień i wygaszaj go tarciem
-        e.basePos.x += (moveVec.x + e.vel.x) * dt;
-        e.basePos.z += (moveVec.z + e.vel.z) * dt;
+        // Przestrzenny dźwięk 3D kroków ciężkich wrogów / skrzydeł Gargulca
+        e.stepSoundTimer -= dt;
+        if (e.stepSoundTimer <= 0 && totalDist < 30.0 && this.audio && this.audio.play3D) {
+          if (e.flying) {
+            this.audio.play3D('wing', e.basePos, 0.45);
+            e.stepSoundTimer = 0.65;
+          } else if (moveVec.lengthSq() > 1.0 && (e.type === 'shambler' || e.type === 'ogre')) {
+            this.audio.play3D('step_heavy', e.basePos, 0.55);
+            e.stepSoundTimer = 0.52;
+          } else {
+            e.stepSoundTimer = 0.8;
+          }
+        }
         const damp = Math.pow(0.06, dt);
         e.vel.x *= damp;
         e.vel.z *= damp;
@@ -1986,6 +2293,24 @@
           }
           for (const line of rig.lightningArcs) line.visible = false;
         }
+      } else if (e.type === 'gargoyle') {
+        const flapRate = e.windingUp ? 13.0 : 8.2;
+        const flap = Math.sin(this.time * flapRate + e.hoverPhase) * 0.65;
+        if (rig.wingL) { rig.wingL.rotation.z = flap; rig.wingL.rotation.y = Math.cos(this.time * flapRate + e.hoverPhase) * 0.22; }
+        if (rig.wingR) { rig.wingR.rotation.z = -flap; rig.wingR.rotation.y = -Math.cos(this.time * flapRate + e.hoverPhase) * 0.22; }
+        if (rig.tailPivot) rig.tailPivot.rotation.x = Math.sin(this.time * 5.0 + e.hoverPhase) * 0.28;
+        rig.bodyRoot.position.y = Math.sin(this.time * flapRate + e.hoverPhase - 0.6) * 0.14;
+      } else if (e.type === 'fiend') {
+        if (e.pouncing) {
+          if (rig.armL) rig.armL.rotation.x = -1.75;
+          if (rig.armR) rig.armR.rotation.x = -1.75;
+          if (rig.torsoPivot) rig.torsoPivot.rotation.x = 0.85;
+        } else {
+          if (rig.armL) rig.armL.rotation.x = -0.58 + swing * 0.85;
+          if (rig.armR) rig.armR.rotation.x = -0.58 + oppSwing * 0.85;
+          if (rig.torsoPivot) rig.torsoPivot.rotation.x = 0.52 + flinchX;
+        }
+        if (rig.tailPivot) rig.tailPivot.rotation.y = Math.sin(ph) * 0.45;
       }
     }
 

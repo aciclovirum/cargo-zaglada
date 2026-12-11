@@ -22,6 +22,8 @@
       this.puddleMats = [];
       this.roofBeacons = [];
       this.steamPuffs = [];
+      this.destructibles = [];
+      this.burningCars = [];
 
       // Punkty odradzania: podwórko, narożne dachy bloków oraz korytarze piwniczne
       this.spawnPoints = [
@@ -636,6 +638,8 @@
       this.matPipeBlue = new THREE.MeshStandardMaterial({ color: 0x2a6fb8, roughness: 0.45, metalness: 0.45 });
       this.matFluorescent = new THREE.MeshBasicMaterial({ color: 0xd8f6ff });
       this.matSodiumBulb = new THREE.MeshBasicMaterial({ color: 0xffb347 });
+      this.matBrokenBulb = new THREE.MeshStandardMaterial({ color: 0x1a1e24, roughness: 0.85, metalness: 0.35 });
+      this.matCharredWreck = new THREE.MeshStandardMaterial({ color: 0x1e1b19, roughness: 0.94, metalness: 0.25 });
       this.matSand = new THREE.MeshStandardMaterial({ color: 0xb89c6b, roughness: 0.95, metalness: 0.0 });
       this.matKioskWall = new THREE.MeshStandardMaterial({ color: 0x3b5875, roughness: 0.55, metalness: 0.35 });
       this.matRustRail = new THREE.MeshStandardMaterial({ color: 0x5c3c2e, roughness: 0.68, metalness: 0.55 });
@@ -2720,6 +2724,13 @@
         }
       }
 
+      // Płomień pod maską (ukryty dopóki auto nie zostanie uszkodzone poniżej 50% HP)
+      const fireMat = new THREE.MeshBasicMaterial({ color: 0xff7718, transparent: true, opacity: 0.9 });
+      const fireMesh = new THREE.Mesh(new THREE.ConeGeometry(0.46, 0.95, 7), fireMat);
+      fireMesh.position.set(0, baseY + bodyH + 0.35, L * 0.30);
+      fireMesh.visible = false;
+      car.add(fireMesh);
+
       this.group.add(car);
 
       const cosA = Math.abs(Math.cos(rotY));
@@ -2731,6 +2742,24 @@
         minY: 0, maxY: baseY + bodyH + cabH * 0.85,
         minZ: z - halfZ, maxZ: z + halfZ,
         isRamp: false
+      });
+
+      // Rejestruj auto jako cel niszczalny (dym -> ogień -> wielka eksplozja + osmalony wrak!)
+      this.destructibles.push({
+        kind: 'car',
+        alive: true,
+        hp: 95,
+        maxHp: 95,
+        state: 'intact',
+        burnTimer: 0,
+        smokeAcc: 0,
+        pos: new THREE.Vector3(x, 0.95, z),
+        radius: 1.85,
+        carGroup: car,
+        chassis,
+        cabin,
+        bodyMat,
+        fireMesh
       });
     }
 
@@ -2977,14 +3006,108 @@
         pool.position.set(bx, 0.044, bz);
         this.group.add(pool);
 
+        let lampLight = null;
+        let neonEntry = null;
         if (l.withLight) {
           // Głęboki sodowy bursztyn (0xff7a14), moc 3.2 i lekko obniżony punkt (y=6.2), żeby mocno oświetlał auta i asfalt
-          const light = new THREE.PointLight(0xff7a14, 3.2, 30);
-          light.position.set(bx, 6.2, bz);
-          this.group.add(light);
-          this.neonLights.push({ light, baseIntensity: 3.2, phase: Math.random() * 10 });
+          lampLight = new THREE.PointLight(0xff7a14, 3.2, 30);
+          lampLight.position.set(bx, 6.2, bz);
+          this.group.add(lampLight);
+          neonEntry = { light: lampLight, baseIntensity: 3.2, phase: Math.random() * 10, broken: false };
+          this.neonLights.push(neonEntry);
+        }
+
+        // Zbijalna oprawa latarni sodowej — strzał gasi światło i tworzy strefę mroku pod latarkę [F]!
+        this.destructibles.push({
+          kind: 'lamp',
+          alive: true,
+          hp: 10,
+          pos: new THREE.Vector3(bx, 7.02, bz),
+          radius: 1.15,
+          light: lampLight,
+          neonEntry,
+          bulbMesh: bulb,
+          halo,
+          cone,
+          pool
+        });
+      }
+    }
+
+    damageDestructible(item, damage, particles, audio, onCarExplode) {
+      if (!item || !item.alive) return false;
+      item.hp -= damage;
+
+      if (item.kind === 'lamp') {
+        if (item.hp <= 0) {
+          item.alive = false;
+          if (item.neonEntry) {
+            item.neonEntry.broken = true;
+            item.neonEntry.baseIntensity = 0;
+          }
+          if (item.light) {
+            item.light.intensity = 0;
+            item.light.userData.baseIntensity = 0;
+          }
+          if (item.bulbMesh) item.bulbMesh.material = this.matBrokenBulb;
+          if (item.halo) item.halo.visible = false;
+          if (item.cone) item.cone.visible = false;
+          if (item.pool) item.pool.visible = false;
+          if (particles && particles.spawnBurst) {
+            particles.spawnBurst(item.pos, 0xffaa38, 18, 9.0);
+          }
+          if (audio && audio.playGlassBreak) {
+            audio.playGlassBreak(item.pos);
+          }
+          return true;
+        }
+        return false;
+      }
+
+      if (item.kind === 'car') {
+        if (item.state === 'intact' && item.hp <= 48 && item.hp > 0) {
+          item.state = 'burning';
+          item.burnTimer = 4.2;
+          if (item.fireMesh) item.fireMesh.visible = true;
+          this.burningCars.push(item);
+          if (audio && audio.playCarAlarm) audio.playCarAlarm(item.pos);
+        }
+        if (item.hp <= 0 && item.state !== 'wrecked') {
+          this._explodeCar(item, particles, audio, onCarExplode);
+          return true;
         }
       }
+      return false;
+    }
+
+    _explodeCar(item, particles, audio, onCarExplode) {
+      if (!item || item.state === 'wrecked') return;
+      item.state = 'wrecked';
+      item.alive = false;
+      item.hp = 0;
+      if (item.fireMesh) item.fireMesh.visible = false;
+
+      // Zamień samochód w czarny, osmalony, lekko wgnieciony wrak
+      if (item.chassis) item.chassis.material = this.matCharredWreck;
+      if (item.cabin) {
+        item.cabin.material = this.matCharredWreck;
+        item.cabin.scale.y = 0.78;
+        item.cabin.position.y -= 0.08;
+      }
+      if (item.carGroup) {
+        item.carGroup.rotation.z += 0.08;
+        item.carGroup.position.y = -0.06;
+      }
+
+      if (particles && particles.spawnExplosion) {
+        particles.spawnExplosion(item.pos, 0xff5511, 8.5);
+      } else if (particles && particles.spawnBurst) {
+        particles.spawnBurst(item.pos, 0xff5511, 32, 14.0);
+      }
+      if (audio && audio.playExplosion) {
+        audio.playExplosion(item.pos, 1.35);
+      }
+      if (onCarExplode) onCarExplode(item);
     }
 
     _buildBasement() {
@@ -3385,10 +3508,41 @@
       ctx.fill();
     }
 
-    update(dt, time, camPos = null) {
-      // Subtelne migotanie lamp sodowych
+    update(dt, time, camPos = null, particles = null, audio = null, onCarExplode = null) {
+      // Subtelne migotanie lamp sodowych (pomiń rozbite oprawy!)
       for (const n of this.neonLights) {
-        n.light.intensity = n.baseIntensity + Math.sin(time * 5.2 + n.phase) * 0.14;
+        if (n.broken) {
+          n.light.intensity = 0;
+        } else {
+          n.light.intensity = n.baseIntensity + Math.sin(time * 5.2 + n.phase) * 0.14;
+        }
+      }
+      // Płonące samochody — animacja ognia, iskry i samoczynny wybuch po kilku sekundach
+      for (let i = this.burningCars.length - 1; i >= 0; i--) {
+        const car = this.burningCars[i];
+        if (!car.alive || car.state !== 'burning') {
+          this.burningCars.splice(i, 1);
+          continue;
+        }
+        car.burnTimer -= dt;
+        if (car.fireMesh) {
+          car.fireMesh.scale.set(
+            0.85 + Math.sin(time * 22 + i) * 0.25,
+            0.85 + Math.cos(time * 18 + i) * 0.35,
+            0.85 + Math.sin(time * 20 + i) * 0.25
+          );
+        }
+        car.smokeAcc += dt;
+        if (car.smokeAcc >= 0.14) {
+          car.smokeAcc = 0;
+          if (particles && particles.spawnBurst) {
+            particles.spawnBurst(car.pos.clone().add(new THREE.Vector3(0, 0.7, 0)), 0xff6b18, 3, 4.2);
+          }
+        }
+        if (car.burnTimer <= 0) {
+          this._explodeCar(car, particles, audio, onCarExplode);
+          this.burningCars.splice(i, 1);
+        }
       }
       // Delikatne bujanie dwóch huśtawek na wieczornym wietrze
       for (const sw of this.swingPivots) {
