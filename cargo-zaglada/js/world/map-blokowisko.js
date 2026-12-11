@@ -21,6 +21,7 @@
       this.swingPivots = [];
       this.puddleMats = [];
       this.roofBeacons = [];
+      this.steamPuffs = [];
 
       // Punkty odradzania: podwórko, narożne dachy bloków oraz korytarze piwniczne
       this.spawnPoints = [
@@ -449,6 +450,118 @@
       return tex;
     }
 
+    // Tekstura przyprószonego śniegu (lekki połysk kryształków)
+    _createSnowCapTexture() {
+      const size = 128;
+      const c = document.createElement('canvas');
+      c.width = size; c.height = size;
+      const ctx = c.getContext('2d');
+      ctx.fillStyle = '#dde6f0';
+      ctx.fillRect(0, 0, size, size);
+      for (let i = 0; i < 650; i++) {
+        const px = this._hash(i, 1, 101) * size;
+        const py = this._hash(i, 2, 101) * size;
+        const sz = 1 + this._hash(i, 3, 101) * 2.5;
+        ctx.fillStyle = i % 3 === 0 ? 'rgba(255, 255, 255, 0.85)' : 'rgba(170, 188, 210, 0.35)';
+        ctx.fillRect(px, py, sz, sz);
+      }
+      const tex = new THREE.CanvasTexture(c);
+      tex.wrapS = THREE.RepeatWrapping;
+      tex.wrapT = THREE.RepeatWrapping;
+      tex.needsUpdate = true;
+      return tex;
+    }
+
+    // Proceduralne osiedlowe graffiti z lat 90. (spray, kontur, zacieki farby)
+    _createGraffitiTexture(text, fillHex, outlineHex, accentHex, seed = 1) {
+      const w = 512, h = 192;
+      const c = document.createElement('canvas');
+      c.width = w; c.height = h;
+      const ctx = c.getContext('2d');
+      ctx.clearRect(0, 0, w, h);
+
+      // Mgiełka podkładowa ze sprayu
+      const bg = ctx.createRadialGradient(w * 0.5, h * 0.52, 18, w * 0.5, h * 0.52, w * 0.44);
+      bg.addColorStop(0.0, accentHex + '55');
+      bg.addColorStop(0.6, outlineHex + '28');
+      bg.addColorStop(1.0, 'rgba(0,0,0,0)');
+      ctx.fillStyle = bg;
+      ctx.fillRect(0, 0, w, h);
+
+      // Dynamiczne podkreslenie / strzałka wildstyle
+      ctx.save();
+      ctx.strokeStyle = accentHex;
+      ctx.lineWidth = 7;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(42, h * 0.80);
+      ctx.quadraticCurveTo(w * 0.52, h * 0.68, w - 42, h * 0.82);
+      ctx.stroke();
+
+      // Napis graffiti lekko przekrzywiony, z grubym czarnym cieniem i konturem
+      ctx.translate(w / 2, h * 0.48);
+      ctx.rotate((this._hash(seed, 1, 33) - 0.5) * 0.14);
+      const fontSize = text.length > 8 ? 66 : 82;
+      ctx.font = `900 italic ${fontSize}px Impact, "Arial Black", sans-serif`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+
+      // Cień 3D
+      ctx.fillStyle = 'rgba(10, 12, 16, 0.85)';
+      ctx.fillText(text, 7, 8);
+      // Gruby kontur
+      ctx.lineWidth = 14;
+      ctx.lineJoin = 'round';
+      ctx.strokeStyle = outlineHex;
+      ctx.strokeText(text, 0, 0);
+      // Wypełnienie z gradientem
+      const tGrad = ctx.createLinearGradient(0, -40, 0, 42);
+      tGrad.addColorStop(0.0, '#ffffff');
+      tGrad.addColorStop(0.32, fillHex);
+      tGrad.addColorStop(1.0, accentHex);
+      ctx.fillStyle = tGrad;
+      ctx.fillText(text, 0, 0);
+      ctx.restore();
+
+      // Zacieki farby i drobny rozprysk sprayu
+      for (let i = 0; i < 14; i++) {
+        const dx = 70 + this._hash(i, 2, seed * 17) * (w - 140);
+        const dy = h * 0.56 + this._hash(i, 3, seed * 17) * 18;
+        const dl = 14 + this._hash(i, 4, seed * 17) * 38;
+        ctx.strokeStyle = i % 2 === 0 ? fillHex : outlineHex;
+        ctx.lineWidth = 2.5 + this._hash(i, 5, seed * 17) * 2;
+        ctx.beginPath();
+        ctx.moveTo(dx, dy);
+        ctx.lineTo(dx, dy + dl);
+        ctx.stroke();
+      }
+      for (let i = 0; i < 220; i++) {
+        const sx = 30 + this._hash(i, 6, seed * 23) * (w - 60);
+        const sy = 20 + this._hash(i, 7, seed * 23) * (h - 40);
+        ctx.fillStyle = i % 2 === 0 ? fillHex + '88' : accentHex + '77';
+        ctx.fillRect(sx, sy, 2, 2);
+      }
+
+      const tex = new THREE.CanvasTexture(c);
+      tex.needsUpdate = true;
+      return tex;
+    }
+
+    _createSteamTexture() {
+      const c = document.createElement('canvas');
+      c.width = 64; c.height = 64;
+      const ctx = c.getContext('2d');
+      const g = ctx.createRadialGradient(32, 32, 3, 32, 32, 30);
+      g.addColorStop(0.0, 'rgba(225, 236, 248, 0.56)');
+      g.addColorStop(0.48, 'rgba(185, 202, 222, 0.28)');
+      g.addColorStop(1.0, 'rgba(155, 175, 198, 0.0)');
+      ctx.fillStyle = g;
+      ctx.fillRect(0, 0, 64, 64);
+      const tex = new THREE.CanvasTexture(c);
+      tex.needsUpdate = true;
+      return tex;
+    }
+
     // Tekstura radialnej łuny sodowej (halo wokół żarówki + ciepła plama na ziemi)
     _createSodiumGlowTexture() {
       const c = document.createElement('canvas');
@@ -582,6 +695,9 @@
       this.matGalvDuct = new THREE.MeshStandardMaterial({ color: 0x8d959e, roughness: 0.38, metalness: 0.74 });
       this.matPingPong = new THREE.MeshStandardMaterial({ color: 0x2a6650, roughness: 0.76, metalness: 0.08 });
       this.matWhiteLine = new THREE.MeshStandardMaterial({ color: 0xdce2e8, roughness: 0.80, metalness: 0.05 });
+      this.matSnow = new THREE.MeshStandardMaterial({
+        map: this._createSnowCapTexture(), roughness: 0.82, metalness: 0.06
+      });
 
       this.runeTexData = rune;
 
@@ -639,6 +755,9 @@
       this._buildCornerSW_RepairRampAndWreck();
       this._buildCornerSE_ShelterAndPipeArch();
       this._buildRooftopDetails();
+      this._buildSnowDriftAccents();
+      this._buildGraffitiArt();
+      this._buildSteamVents();
 
       // 4. PIWNICE I KANAŁY CIEPŁOWNICZE (POZIOM Y = -5.5)
       this._buildBasement();
@@ -2343,6 +2462,160 @@
     }
 
     // =========================================================
+    // PRZYPRÓSZONE ŚNIEGIEM KRAWĘDZIE DACHÓW, AUT, KONTENERÓW I ZASPY
+    // =========================================================
+    _buildSnowDriftAccents() {
+      // 1. Śnieg na attykach i daszkach wejść wszystkich 4 bloków + łącznikach dachowych
+      for (const side of ['north', 'south', 'west', 'east']) {
+        this._addLocalBox(side, -35.9, -14.1, 12.95, 13.08, 0.02, 0.48, this.matSnow, 3.0, false);
+        this._addLocalBox(side,  14.1,  35.9, 12.95, 13.08, 0.02, 0.48, this.matSnow, 3.0, false);
+        // Śnieg na daszku nad klatką schodową i poręczy balkonu
+        this._addLocalBox(side, -3.9, 2.9, 4.00, 4.10, -3.1, -0.1, this.matSnow, 2.5, false);
+        // Zaspa śniegu pod ścianą bloku na podwórku
+        this._addLocalBox(side, -26.0, -14.0, 0.0, 0.22, -0.9, 0.0, this.matSnow, 3.0, false);
+        this._addLocalBox(side,  16.0,  28.0, 0.0, 0.20, -0.8, 0.0, this.matSnow, 3.0, false);
+      }
+
+      // 2. Śnieg na krawędziach obiektów na podwórku (Kiosk, Trafo, Blaszaki, Wiata, Piaskownica, Grzybki)
+      this._addVisualBox(22.0, 3.17, -20.0, 7.6, 0.08, 4.6, this.matSnow, 3.0);     // Kiosk RUCH
+      this._addVisualBox(-28.0, 4.27, -28.0, 6.2, 0.08, 6.2, this.matSnow, 3.0);   // Stacja Trafo
+      this._addVisualBox(-32.0, 2.84, 34.0, 6.3, 0.09, 17.6, this.matSnow, 3.5);   // Blaszaki
+      this._addVisualBox(28.0, 2.70, 26.0, 8.0, 0.09, 6.3, this.matSnow, 3.5);     // Wiata śmietnikowa
+      this._addVisualBox(73.0, 3.53, 54.2, 6.0, 0.08, 5.4, this.matSnow, 3.0);     // Hydrofornia SE
+      this._addVisualBox(-73.0, 2.84, -53.8, 5.8, 0.08, 2.5, this.matSnow, 2.5);   // Barak budowy NW
+      this._addVisualBox(-74.5, 3.01, 64.0, 5.2, 0.08, 7.0, this.matSnow, 3.0);    // Warsztat SW
+
+      // Krawężniki piaskownicy + narożne pylony fontanny
+      this._addVisualBox(24.0, 0.45, 0.85, 6.4, 0.07, 0.32, this.matSnow, 2.5);
+      this._addVisualBox(24.0, 0.45, 7.15, 6.4, 0.07, 0.32, this.matSnow, 2.5);
+      for (const sx of [-1, 1]) {
+        for (const sz of [-1, 1]) {
+          this._addVisualBox(sx * 5.8, 2.38, sz * 5.8, 1.05, 0.08, 1.05, this.matSnow, 2.0);
+        }
+      }
+
+      // Śnieg na dachach zaparkowanych samochodów (lekkie białe czapy dopasowane do kąta auta)
+      const snowCarTops = [
+        [-14.5, -43.0,  0.26, 1.48, 1.85, 1.51],
+        [ 33.0, -10.5, -1.28, 1.26, 1.45, 1.42],
+        [-19.5,  31.0,  0.42, 1.50, 2.00, 1.48],
+        [ 12.5,  43.5, -0.34, 1.26, 1.45, 1.42],
+        [-43.5, -30.5,  1.32, 1.48, 1.85, 1.51],
+        [ 42.5, -20.5,  1.88, 1.50, 2.00, 1.48],
+        [-24.5, -44.0, -0.19, 1.26, 1.45, 1.42],
+        [  4.5,  44.5,  0.18, 1.50, 2.00, 1.48],
+        [ 43.0,  31.5, -1.42, 1.48, 1.85, 1.51]
+      ];
+      for (const [cx, cz, rotY, w, l, yTop] of snowCarTops) {
+        const cap = new THREE.Mesh(new THREE.BoxGeometry(w, 0.06, l), this.matSnow);
+        cap.position.set(cx, yTop, cz);
+        cap.rotation.y = rotY;
+        cap.receiveShadow = true;
+        this.group.add(cap);
+      }
+
+      // Kilka miękkich zasp śniegu przy murach, garażach i boisku (niskie, wizualne)
+      const driftGeo = new THREE.SphereGeometry(1.0, 10, 6, 0, Math.PI * 2, 0, Math.PI * 0.5);
+      const drifts = [
+        [-35.6, 25.0, 2.6, 0.42, 1.4],
+        [-35.6, 42.5, 2.4, 0.38, 1.5],
+        [ 32.0, 29.2, 2.2, 0.36, 1.2],
+        [-31.2, -31.2, 2.4, 0.40, 1.4],
+        [ 48.5, -71.2, 2.8, 0.45, 1.2],
+        [ 71.2, -48.5, 1.4, 0.42, 2.6]
+      ];
+      for (const [dx, dz, sx, sy, sz] of drifts) {
+        const dr = new THREE.Mesh(driftGeo, this.matSnow);
+        dr.position.set(dx, 0.01, dz);
+        dr.scale.set(sx, sy, sz);
+        dr.receiveShadow = true;
+        this.group.add(dr);
+      }
+    }
+
+    // =========================================================
+    // PROCEDURALNE GRAFFITI NA MURACH BLOKÓW, GARAŻACH, TRAFO I W PIWNICACH
+    // =========================================================
+    _addGraffitiPlane(x, y, z, w, h, rotY, text, fillHex, outlineHex, accentHex, seed) {
+      const tex = this._createGraffitiTexture(text, fillHex, outlineHex, accentHex, seed);
+      const mat = new THREE.MeshStandardMaterial({
+        map: tex,
+        transparent: true,
+        opacity: 0.92,
+        roughness: 0.78,
+        metalness: 0.05,
+        depthWrite: false,
+        polygonOffset: true,
+        polygonOffsetFactor: -2
+      });
+      const mesh = new THREE.Mesh(new THREE.PlaneGeometry(w, h), mat);
+      mesh.position.set(x, y, z);
+      mesh.rotation.y = rotY;
+      this.group.add(mesh);
+    }
+
+    _buildGraffitiArt() {
+      // Fasady 4 bloków (parter od strony podwórka)
+      this._addGraffitiPlane(-22.0, 2.15, -53.94, 6.2, 2.3, 0,            'BETON 94',  '#ff6b2b', '#14161c', '#ffd23f', 1);
+      this._addGraffitiPlane( 23.0, 2.10,  53.94, 6.4, 2.3, Math.PI,      'OSIEDLE',   '#44d9ff', '#121826', '#9b5cff', 2);
+      this._addGraffitiPlane(-53.94, 2.15,  22.5, 6.0, 2.2, Math.PI / 2,  'ZAGŁADA',   '#ff3b3b', '#121216', '#ffae2b', 3);
+      this._addGraffitiPlane( 53.94, 2.15, -22.5, 6.0, 2.2, -Math.PI / 2, 'BLOK CREW', '#5cff78', '#101c16', '#2bd4ff', 4);
+
+      // Garaże blaszane, Stacja Trafo, Wiata śmietnikowa, Budowa NW i Piwnica C.O.
+      this._addGraffitiPlane(-28.70, 1.50,  28.0, 3.8, 1.45, Math.PI / 2,  'NO FUTURE', '#ff4d88', '#141418', '#ffd84d', 5);
+      this._addGraffitiPlane(-28.00, 1.85, -31.26, 4.4, 1.65, Math.PI,     'QUAKE III', '#c77dff', '#141020', '#44e5ff', 6);
+      this._addGraffitiPlane( 23.86, 1.45,  26.0, 3.8, 1.45, -Math.PI / 2, '90s PUNK',  '#ff8a24', '#16161a', '#fff05c', 7);
+      this._addGraffitiPlane(-67.00, 1.85, -60.94, 4.6, 1.70, 0,           'UWAGA!',    '#ffe038', '#181410', '#ff4422', 8);
+      this._addGraffitiPlane(  0.00, -3.10, -14.92, 4.2, 1.55, 0,          'PODZIEMIE', '#38e0ff', '#0c1622', '#70ffaa', 9);
+    }
+
+    // =========================================================
+    // OBŁOKI PARY Z KANAŁÓW CIEPŁOWNICZYCH (PODWÓRKO, SE I PIWNICE)
+    // =========================================================
+    _buildSteamVents() {
+      const steamTex = this._createSteamTexture();
+      const sources = [
+        // 2 szyby wentylacyjne piwnic na podwórku
+        { x:  0.0, y:  0.15, z: -24.0, maxH: 4.2, count: 7, scale: 1.5 },
+        { x:  0.0, y:  0.15, z:  24.0, maxH: 4.2, count: 7, scale: 1.5 },
+        // Kratki rewizyjne i bojler w piwnicach
+        { x:  0.0, y: -5.35, z: -10.0, maxH: 3.2, count: 6, scale: 1.25 },
+        { x:  0.0, y: -5.35, z:  10.0, maxH: 3.2, count: 6, scale: 1.25 },
+        { x: -7.5, y: -1.65, z:   0.0, maxH: 1.2, count: 5, scale: 1.05 },
+        // Brama rur C.O. i Hydrofornia w narożniku SE
+        { x: 66.0, y:  4.50, z:  62.0, maxH: 3.0, count: 6, scale: 1.35 },
+        { x: 74.0, y:  0.90, z:  59.2, maxH: 3.4, count: 6, scale: 1.30 }
+      ];
+
+      for (const src of sources) {
+        for (let i = 0; i < src.count; i++) {
+          const mat = new THREE.SpriteMaterial({
+            map: steamTex,
+            transparent: true,
+            opacity: 0.0,
+            depthWrite: false
+          });
+          const sprite = new THREE.Sprite(mat);
+          const phase = i / src.count;
+          this.group.add(sprite);
+          this.steamPuffs.push({
+            sprite,
+            mat,
+            baseX: src.x,
+            baseY: src.y,
+            baseZ: src.z,
+            maxH: src.maxH,
+            baseScale: src.scale,
+            phase,
+            speed: 0.22 + this._hash(i, src.x + src.z, 19) * 0.14,
+            driftX: (this._hash(i, 1, 57) - 0.35) * 0.85,
+            driftZ: (this._hash(i, 2, 57) - 0.35) * 0.85
+          });
+        }
+      }
+    }
+
+    // =========================================================
     // NIECHLUJNIE ZAPARKOWANE SAMOCHODY PRL / LAT 90. (13 SZT.)
     // =========================================================
     _buildParkedCars() {
@@ -3124,6 +3397,22 @@
       // Powolne pulsowanie czerwonych świateł lotniczych na dachach bloków
       for (const rb of this.roofBeacons) {
         rb.mesh.visible = Math.sin(time * 2.4 + rb.phase) > -0.25;
+      }
+      // Unoszące się obłoki pary z kratek i rur ciepłowniczych
+      for (let i = 0; i < this.steamPuffs.length; i++) {
+        const s = this.steamPuffs[i];
+        s.phase = (s.phase + dt * s.speed) % 1.0;
+        const p = s.phase;
+        s.sprite.position.set(
+          s.baseX + s.driftX * p + Math.sin(time * 1.4 + i) * 0.18 * p,
+          s.baseY + p * s.maxH,
+          s.baseZ + s.driftZ * p + Math.cos(time * 1.2 + i) * 0.18 * p
+        );
+        const sc = s.baseScale * (0.55 + p * 1.65);
+        s.sprite.scale.set(sc, sc, 1);
+        const fadeIn = Math.min(1, p * 4.0);
+        const fadeOut = Math.max(0, 1 - p);
+        s.mat.opacity = fadeIn * fadeOut * 0.42;
       }
       for (const tp of this.teleporters) {
         tp.portal.rotation.z = time * 2.2;

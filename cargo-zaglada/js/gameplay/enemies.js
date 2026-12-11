@@ -1644,7 +1644,7 @@
 
       // Atak w zwarciu (piła Ogra, miecz Rycerza, szpony Szamblera)
       if (dist <= e.def.meleeRange + 0.5) {
-        onPlayerDamage(Math.round(e.def.damage * 1.15), e.def.name);
+        onPlayerDamage(Math.round(e.def.damage * 1.15), e.def.name, e.basePos);
         if (this.particles && this.particles.spawnBurst) {
           this.particles.spawnBurst(target, e.def.projColor, 10, 6);
         }
@@ -1660,7 +1660,7 @@
           this.particles.spawnBeam(origin, end, 0xffbb44, 0.025, 0.11);
         }
         if (Math.random() < 0.72) {
-          onPlayerDamage(e.def.damage, e.def.name);
+          onPlayerDamage(e.def.damage, e.def.name, e.basePos);
         }
       } else if (e.type === 'ogre') {
         // Granat balistyczny z granatnika bębnowego
@@ -1680,7 +1680,7 @@
           this.particles.spawnBeam(origin, mid, 0x80f2ff, 0.09, 0.26);
           this.particles.spawnBeam(mid, target, 0xd8fbff, 0.08, 0.26);
         }
-        onPlayerDamage(e.def.damage, e.def.name);
+        onPlayerDamage(e.def.damage, e.def.name, e.basePos);
       }
     }
 
@@ -2003,7 +2003,7 @@
 
         let hit = false;
         if (p.pos.distanceTo(playerCenter) < 1.05) {
-          onPlayerDamage(p.damage, p.sourceName);
+          onPlayerDamage(p.damage, p.sourceName, p.pos);
           hit = true;
         }
 
@@ -2023,7 +2023,7 @@
           }
           if (hit && p.hasGravity && p.pos.distanceTo(playerCenter) < 4.0) {
             const splash = Math.round(p.damage * (1 - p.pos.distanceTo(playerCenter) / 4.0));
-            if (splash > 3) onPlayerDamage(splash, p.sourceName);
+            if (splash > 3) onPlayerDamage(splash, p.sourceName, p.pos);
           }
           this.scene.remove(p.mesh);
           this.projectiles.splice(i, 1);

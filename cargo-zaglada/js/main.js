@@ -37,7 +37,9 @@
       this.dirLight = new THREE.DirectionalLight(0xffcf9e, this.baseDirIntensity);
       this.dirLight.position.set(38, 60, 28);
       this.dirLight.castShadow = true;
-      this.dirLight.shadow.mapSize.set(1024, 1024);
+      this.dirLight.shadow.mapSize.set(2048, 2048);
+      this.dirLight.shadow.bias = -0.0005;
+      this.dirLight.shadow.normalBias = 0.04;
       this.dirLight.shadow.camera.near = 5;
       this.dirLight.shadow.camera.far = 180;
       const d = 75;
@@ -47,10 +49,40 @@
       this.dirLight.shadow.camera.bottom = -d;
       this.scene.add(this.dirLight);
 
-      // Post-processing HDR (UnrealBloomPass)
+      // Mapa odbić środowiskowych (IBL / PMREMGenerator -> scene.environment)
+      this.pmremGenerator = null;
+      this.envRT = null;
+      if (THREE.PMREMGenerator) {
+        try {
+          this.pmremGenerator = new THREE.PMREMGenerator(this.renderer);
+          this.pmremGenerator.compileEquirectangularShader();
+        } catch (e) {
+          this.pmremGenerator = null;
+        }
+      }
+
+      // Taktyczna latarka pod klawiszem F (THREE.SpotLight przypięty do kamery)
+      this.flashlightOn = false;
+      this.flashlightTarget = new THREE.Object3D();
+      this.flashlightTarget.position.set(0, -0.04, -12);
+      this.camera.add(this.flashlightTarget);
+      this.flashlight = new THREE.SpotLight(0xfff1d6, 0, 48, Math.PI * 0.22, 0.48, 1.25);
+      this.flashlight.position.set(0.14, -0.12, -0.10);
+      this.flashlight.target = this.flashlightTarget;
+      this.camera.add(this.flashlight);
+
+      // Post-processing HDR (UnrealBloomPass + końcowy ShaderPass: winieta, aberracja, tryb Retro)
       this.composer = null;
       this.bloomPass = null;
+      this.postPass = null;
       this.bloomEnabled = true;
+      this.currentQuality = 'high';
+      this.chromaSpike = 0;
+      this.hurtVignette = 0;
+      this.crosshairSpread = 0;
+      this.damageArcs = [];
+      this.bloodDecals = [];
+      this._bloodTex = null;
       this._initPostProcessing();
 
       // Atmosfera (żar nad lawą / pył kosmiczny / lekki śnieg na blokowisku)
@@ -855,13 +887,424 @@
           );
           composer.addPass(bloomPass);
 
+          if (THREE.ShaderPass) {
+            const finalShader = {
+              uniforms: {
+                tDiffuse: { value: null },
+                uResolution: { value: new THREE.Vector2(window.innerWidth, window.innerHeight) },
+                uVignette: { value: 0.34 },
+                uContrast: { value: 1.06 },
+                uSaturation: { value: 1.08 },
+                uChroma: { value: 0.0 },
+                uHurt: { value: 0.0 },
+                uQuad: { value: 0.0 },
+                uRetro: { value: 0.0 }
+              },
+              vertexShader: [
+                'varying vec2 vUv;',
+                'void main() {',
+                '  vUv = uv;',
+                '  gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);',
+                '}'
+              ].join('\n'),
+              fragmentShader: [
+                'uniform sampler2D tDiffuse;',
+                'uniform vec2 uResolution;',
+                'uniform float uVignette;',
+                'uniform float uContrast;',
+                'uniform float uSaturation;',
+                'uniform float uChroma;',
+                'uniform float uHurt;',
+                'uniform float uQuad;',
+                'uniform float uRetro;',
+                'varying vec2 vUv;',
+                '',
+                'float bayer4(vec2 p) {',
+                '  vec2 f = mod(floor(p), 4.0);',
+                '  float idx = f.x + f.y * 4.0;',
+                '  float v = 0.0;',
+                '  if (idx < 0.5) v = 0.0; else if (idx < 1.5) v = 8.0; else if (idx < 2.5) v = 2.0; else if (idx < 3.5) v = 10.0;',
+                '  else if (idx < 4.5) v = 12.0; else if (idx < 5.5) v = 4.0; else if (idx < 6.5) v = 14.0; else if (idx < 7.5) v = 6.0;',
+                '  else if (idx < 8.5) v = 3.0; else if (idx < 9.5) v = 11.0; else if (idx < 10.5) v = 1.0; else if (idx < 11.5) v = 9.0;',
+                '  else if (idx < 12.5) v = 15.0; else if (idx < 13.5) v = 7.0; else if (idx < 14.5) v = 13.0; else v = 5.0;',
+                '  return (v / 16.0) - 0.5;',
+                '}',
+                '',
+                'void main() {',
+                '  vec2 uv = vUv;',
+                '  if (uRetro > 0.5) {',
+                '    vec2 pxGrid = vec2(320.0, 200.0);',
+                '    uv = (floor(uv * pxGrid) + 0.5) / pxGrid;',
+                '  }',
+                '  vec2 centered = uv - 0.5;',
+                '  float dist = length(centered);',
+                '  vec3 col;',
+                '  if (uChroma > 0.0005) {',
+                '    vec2 shift = centered * uChroma * 0.032;',
+                '    float r = texture2D(tDiffuse, clamp(uv + shift, 0.001, 0.999)).r;',
+                '    float g = texture2D(tDiffuse, uv).g;',
+                '    float b = texture2D(tDiffuse, clamp(uv - shift, 0.001, 0.999)).b;',
+                '    col = vec3(r, g, b);',
+                '  } else {',
+                '    col = texture2D(tDiffuse, uv).rgb;',
+                '  }',
+                '  // Korekta filmowa (kontrast + nasycenie)',
+                '  col = (col - 0.5) * uContrast + 0.5;',
+                '  float luma = dot(col, vec3(0.299, 0.587, 0.114));',
+                '  col = mix(vec3(luma), col, uSaturation);',
+                '  // Winieta brzegowa + pulsacja przy niskim HP / Quad Damage',
+                '  float vig = smoothstep(0.32, 0.92, dist);',
+                '  col *= 1.0 - vig * uVignette;',
+                '  if (uHurt > 0.01) {',
+                '    col = mix(col, vec3(0.85, 0.06, 0.04), vig * uHurt * 0.62);',
+                '  }',
+                '  if (uQuad > 0.01) {',
+                '    col += vec3(0.38, 0.14, 0.72) * vig * uQuad * 0.45;',
+                '  }',
+                '  // Autentyczny dithering Bayera 4x4 i paletyzacja w trybie Retro',
+                '  if (uRetro > 0.5) {',
+                '    float d = bayer4(gl_FragCoord.xy * 0.5) / 14.0;',
+                '    col = floor(clamp(col + d, 0.0, 1.0) * 14.0 + 0.5) / 14.0;',
+                '  }',
+                '  gl_FragColor = vec4(clamp(col, 0.0, 1.0), 1.0);',
+                '}'
+              ].join('\n')
+            };
+            const postPass = new THREE.ShaderPass(finalShader);
+            composer.addPass(postPass);
+            this.postPass = postPass;
+          }
+
           this.composer = composer;
           this.bloomPass = bloomPass;
+          this._applyQuality(this.currentQuality);
         }
       } catch (err) {
         console.warn('Tryb HDR Bloom niedostępny, używam standardowego renderera:', err);
         this.composer = null;
         this.bloomPass = null;
+      }
+    }
+
+    // =========================================================
+    // PROCEDURALNA MAPA ODBIĆ ŚRODOWISKOWYCH (IBL / PMREM)
+    // =========================================================
+    _updateEnvironmentMap(skyType) {
+      if (!this.pmremGenerator) return;
+      try {
+        const c = document.createElement('canvas');
+        c.width = 256;
+        c.height = 128;
+        const ctx = c.getContext('2d');
+
+        const grad = ctx.createLinearGradient(0, 0, 0, 128);
+        if (skyType === 'space') {
+          grad.addColorStop(0.0, '#0a1838');
+          grad.addColorStop(0.42, '#224c8a');
+          grad.addColorStop(0.55, '#4c3899');
+          grad.addColorStop(0.70, '#182c56');
+          grad.addColorStop(1.0, '#091124');
+        } else if (skyType === 'blokowisko') {
+          grad.addColorStop(0.0, '#1c2638');
+          grad.addColorStop(0.38, '#3f4f66');
+          grad.addColorStop(0.54, '#7d634b');
+          grad.addColorStop(0.68, '#363b42');
+          grad.addColorStop(1.0, '#1c2026');
+        } else {
+          grad.addColorStop(0.0, '#3a120a');
+          grad.addColorStop(0.38, '#963112');
+          grad.addColorStop(0.54, '#ff7722');
+          grad.addColorStop(0.70, '#6e220c');
+          grad.addColorStop(1.0, '#2a0c06');
+        }
+        ctx.fillStyle = grad;
+        ctx.fillRect(0, 0, 256, 128);
+
+        // Jasne źródła odbić na horyzoncie (lampy sodowe / gwiazdy / pochodnie i lawa)
+        const spots = skyType === 'blokowisko'
+          ? [
+              [36, 56, 22, 'rgba(255, 165, 65, 0.90)'],
+              [100, 58, 24, 'rgba(255, 150, 50, 0.85)'],
+              [164, 56, 22, 'rgba(255, 165, 65, 0.90)'],
+              [224, 58, 24, 'rgba(255, 150, 50, 0.85)'],
+              [82, 26, 20, 'rgba(220, 238, 255, 0.80)']
+            ]
+          : (skyType === 'space'
+            ? [
+                [64, 34, 30, 'rgba(130, 225, 255, 0.92)'],
+                [188, 42, 34, 'rgba(185, 120, 255, 0.85)'],
+                [128, 72, 26, 'rgba(255, 210, 120, 0.72)']
+              ]
+            : [
+                [128, 32, 32, 'rgba(255, 220, 145, 0.95)'],
+                [56, 86, 36, 'rgba(255, 110, 25, 0.90)'],
+                [200, 86, 36, 'rgba(255, 110, 25, 0.90)']
+              ]);
+
+        for (const [sx, sy, sr, col] of spots) {
+          const g = ctx.createRadialGradient(sx, sy, 2, sx, sy, sr);
+          g.addColorStop(0, col);
+          g.addColorStop(1, 'rgba(0,0,0,0)');
+          ctx.fillStyle = g;
+          ctx.beginPath();
+          ctx.arc(sx, sy, sr, 0, Math.PI * 2);
+          ctx.fill();
+        }
+
+        const envTex = new THREE.CanvasTexture(c);
+        envTex.mapping = THREE.EquirectangularReflectionMapping;
+        envTex.needsUpdate = true;
+
+        const rt = this.pmremGenerator.fromEquirectangular(envTex);
+        envTex.dispose();
+
+        if (this.envRT) {
+          this.envRT.dispose();
+        }
+        this.envRT = rt;
+        this.scene.environment = rt.texture;
+      } catch (err) {
+        console.warn('Mapa odbić IBL niedostępna:', err);
+      }
+    }
+
+    // =========================================================
+    // TAKTYCZNA LATARKA (KLAWISZ F)
+    // =========================================================
+    _toggleFlashlight() {
+      this.flashlightOn = !this.flashlightOn;
+      if (this.flashlight) {
+        this.flashlight.intensity = this.flashlightOn ? 3.8 : 0;
+      }
+      // Subtelny klik przełącznika latarki przez WebAudio
+      if (this.audio && this.audio.ctx) {
+        try {
+          const ctx = this.audio.ctx;
+          const osc = ctx.createOscillator();
+          const gain = ctx.createGain();
+          osc.type = 'square';
+          osc.frequency.setValueAtTime(this.flashlightOn ? 1150 : 760, ctx.currentTime);
+          gain.gain.setValueAtTime(0.06, ctx.currentTime);
+          gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.045);
+          osc.connect(gain);
+          gain.connect(ctx.destination);
+          osc.start();
+          osc.stop(ctx.currentTime + 0.05);
+        } catch (e) {}
+      }
+      this._updateFlashlightBadge();
+      this._showPickupToast(this.flashlightOn ? 'LATARKA: WŁĄCZONA [F]' : 'LATARKA: WYŁĄCZONA [F]', this.flashlightOn ? '#ffe49e' : '#8a96a8');
+    }
+
+    _updateFlashlightBadge() {
+      let badge = document.getElementById('flashlight-badge');
+      if (!badge) {
+        badge = document.createElement('div');
+        badge.id = 'flashlight-badge';
+        Object.assign(badge.style, {
+          position: 'fixed',
+          right: '20px',
+          bottom: '22px',
+          padding: '5px 12px',
+          borderRadius: '4px',
+          background: 'rgba(10, 14, 22, 0.78)',
+          fontFamily: 'monospace, sans-serif',
+          fontSize: '12px',
+          fontWeight: 'bold',
+          letterSpacing: '0.8px',
+          pointerEvents: 'none',
+          zIndex: '42'
+        });
+        document.body.appendChild(badge);
+      }
+      badge.style.display = this.isPlaying ? 'block' : 'none';
+      badge.textContent = this.flashlightOn ? '[F] LATARKA: WŁ' : '[F] LATARKA: WYŁ';
+      badge.style.color = this.flashlightOn ? '#ffe49e' : '#8592a6';
+      badge.style.border = this.flashlightOn ? '1px solid #ffcc55' : '1px solid rgba(140,155,175,0.35)';
+      badge.style.boxShadow = this.flashlightOn ? '0 0 12px rgba(255, 200, 90, 0.45)' : 'none';
+    }
+
+    // =========================================================
+    // TRWAŁE PLAMY KRWI NA PODŁODZE PO TRAFIENIU WROGÓW
+    // =========================================================
+    _getBloodDecalTexture() {
+      if (this._bloodTex) return this._bloodTex;
+      const size = 128;
+      const c = document.createElement('canvas');
+      c.width = size;
+      c.height = size;
+      const ctx = c.getContext('2d');
+      const cx = 64, cy = 64;
+
+      const g = ctx.createRadialGradient(cx, cy, 4, cx, cy, 44);
+      g.addColorStop(0.0, 'rgba(92, 6, 8, 0.92)');
+      g.addColorStop(0.55, 'rgba(128, 12, 14, 0.78)');
+      g.addColorStop(1.0, 'rgba(85, 6, 8, 0.0)');
+      ctx.fillStyle = g;
+      ctx.beginPath();
+      ctx.arc(cx, cy, 44, 0, Math.PI * 2);
+      ctx.fill();
+
+      for (let i = 0; i < 18; i++) {
+        const a = (i / 18) * Math.PI * 2 + Math.sin(i * 19.3) * 0.4;
+        const d = 18 + (Math.abs(Math.sin(i * 31.7)) * 36);
+        const r = 3 + (Math.abs(Math.cos(i * 47.1)) * 9);
+        ctx.fillStyle = i % 2 === 0 ? 'rgba(110, 8, 10, 0.85)' : 'rgba(72, 4, 6, 0.75)';
+        ctx.beginPath();
+        ctx.arc(cx + Math.cos(a) * d, cy + Math.sin(a) * d, r, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      const tex = new THREE.CanvasTexture(c);
+      tex.needsUpdate = true;
+      this._bloodTex = tex;
+      return tex;
+    }
+
+    _spawnBloodDecal(worldPos, size = 0.85) {
+      if (!this.map || !this.map.group || !this.map.colliders) return;
+      const gy = this._findEnemyGroundY(worldPos.x, worldPos.y + 0.5, worldPos.z, this.map.colliders);
+      if (gy === -Infinity) return;
+
+      if (this.bloodDecals.length >= 64) {
+        const old = this.bloodDecals.shift();
+        if (old.mesh.parent) old.mesh.parent.remove(old.mesh);
+        old.mesh.geometry.dispose();
+        old.mesh.material.dispose();
+      }
+
+      const mat = new THREE.MeshStandardMaterial({
+        map: this._getBloodDecalTexture(),
+        roughness: 0.14,
+        metalness: 0.25,
+        transparent: true,
+        opacity: 0.88,
+        depthWrite: false,
+        polygonOffset: true,
+        polygonOffsetFactor: -2
+      });
+      const geo = new THREE.PlaneGeometry(size, size);
+      geo.rotateX(-Math.PI / 2);
+      const mesh = new THREE.Mesh(geo, mat);
+      mesh.position.set(
+        worldPos.x + (Math.random() - 0.5) * 0.55,
+        gy + 0.028 + Math.random() * 0.008,
+        worldPos.z + (Math.random() - 0.5) * 0.55
+      );
+      mesh.rotation.y = Math.random() * Math.PI * 2;
+      this.map.group.add(mesh);
+      this.bloodDecals.push({ mesh });
+    }
+
+    // =========================================================
+    // WSKAŹNIK KIERUNKU OBRAŻEŃ I DYNAMICZNY CELOWNIK (CANVAS OVERLAY)
+    // =========================================================
+    _initCombatOverlay() {
+      let c = document.getElementById('combat-overlay-canvas');
+      if (!c) {
+        c = document.createElement('canvas');
+        c.id = 'combat-overlay-canvas';
+        c.width = 240;
+        c.height = 240;
+        Object.assign(c.style, {
+          position: 'fixed',
+          left: '50%',
+          top: '50%',
+          width: '240px',
+          height: '240px',
+          transform: 'translate(-50%, -50%)',
+          pointerEvents: 'none',
+          zIndex: '44'
+        });
+        document.body.appendChild(c);
+      }
+      this.combatOverlay = c;
+      this.combatCtx = c.getContext('2d');
+    }
+
+    _pushDamageDirection(sourcePos, sourceNameOrId, isNetworkPlayer) {
+      let pos = sourcePos || null;
+      if (!pos && isNetworkPlayer && this.remotePlayers && this.remotePlayers.has(sourceNameOrId)) {
+        const rp = this.remotePlayers.get(sourceNameOrId);
+        if (rp && rp.basePos) pos = rp.basePos;
+      }
+      if (!pos && this.mode === 'solo' && this.enemies && this.enemies.enemies) {
+        let bestD = Infinity;
+        for (const e of this.enemies.enemies) {
+          if (!e.alive || !e.basePos) continue;
+          if (e.def && e.def.name === sourceNameOrId) {
+            const d = e.basePos.distanceTo(this.player.pos);
+            if (d < bestD) { bestD = d; pos = e.basePos; }
+          }
+        }
+      }
+      if (!pos) return;
+
+      const dx = pos.x - this.player.pos.x;
+      const dz = pos.z - this.player.pos.z;
+      if (dx * dx + dz * dz < 0.04) return;
+      const worldAngle = Math.atan2(dx, -dz); // 0 = -Z (przód przy yaw=0)
+      this.damageArcs.push({ worldAngle, life: 1.25, maxLife: 1.25 });
+      if (this.damageArcs.length > 6) this.damageArcs.shift();
+    }
+
+    _drawCombatOverlay(dt) {
+      if (!this.combatCtx) return;
+      const ctx = this.combatCtx;
+      ctx.clearRect(0, 0, 240, 240);
+      if (!this.isPlaying || this.paused || this.roundOver) return;
+
+      const cx = 120, cy = 120;
+
+      // 1. Dynamiczne znaczniki celownika rozszerzające się przy strzale i w ruchu
+      const moveSpeed = Math.hypot(this.player.vel.x, this.player.vel.z);
+      const targetBaseSpread = Math.min(0.45, moveSpeed * 0.025) + (this.player.grounded ? 0 : 0.35);
+      this.crosshairSpread = THREE.MathUtils.lerp(this.crosshairSpread, targetBaseSpread, Math.min(1, dt * 11));
+
+      const gap = 11 + this.crosshairSpread * 20;
+      const len = 7;
+      ctx.save();
+      ctx.strokeStyle = this.player.quadTimer > 0 ? 'rgba(205, 130, 255, 0.92)' : 'rgba(225, 245, 255, 0.78)';
+      ctx.lineWidth = 2;
+      ctx.shadowColor = this.player.quadTimer > 0 ? '#a84dff' : '#000000';
+      ctx.shadowBlur = 4;
+      ctx.beginPath();
+      ctx.moveTo(cx, cy - gap - len); ctx.lineTo(cx, cy - gap);
+      ctx.moveTo(cx, cy + gap);       ctx.lineTo(cx, cy + gap + len);
+      ctx.moveTo(cx - gap - len, cy); ctx.lineTo(cx - gap, cy);
+      ctx.moveTo(cx + gap, cy);       ctx.lineTo(cx + gap + len, cy);
+      ctx.stroke();
+      ctx.restore();
+
+      // 2. Czerwone łuki kierunku otrzymanych obrażeń (obracają się razem z kamerą!)
+      for (let i = this.damageArcs.length - 1; i >= 0; i--) {
+        const a = this.damageArcs[i];
+        a.life -= dt;
+        if (a.life <= 0) {
+          this.damageArcs.splice(i, 1);
+          continue;
+        }
+        const alpha = Math.min(1, a.life / a.maxLife);
+        // Relatywny kąt ekranu: -PI/2 to góra ekranu (przód gracza)
+        const relAngle = a.worldAngle + this.player.yaw - Math.PI / 2;
+        const arcSpan = 0.42;
+
+        ctx.save();
+        ctx.strokeStyle = `rgba(255, 42, 26, ${(alpha * 0.92).toFixed(3)})`;
+        ctx.lineWidth = 6;
+        ctx.lineCap = 'round';
+        ctx.shadowColor = 'rgba(255, 20, 10, 0.95)';
+        ctx.shadowBlur = 12;
+        ctx.beginPath();
+        ctx.arc(cx, cy, 78, relAngle - arcSpan, relAngle + arcSpan);
+        ctx.stroke();
+
+        // Mały grot strzałki na środku łuku
+        const tipR = 88;
+        ctx.fillStyle = `rgba(255, 145, 120, ${(alpha * 0.95).toFixed(3)})`;
+        ctx.beginPath();
+        ctx.arc(cx + Math.cos(relAngle) * tipR, cy + Math.sin(relAngle) * tipR, 3.5, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
       }
     }
 
@@ -1068,8 +1511,10 @@
         this.scene.remove(this.skyDome);
       }
 
+      this.bloodDecals = [];
       this.skyDome = this.tex.createSkyDome(cfg.skyType);
       this.scene.add(this.skyDome);
+      this._updateEnvironmentMap(cfg.skyType);
       this.scene.fog = new THREE.FogExp2(cfg.fogColor, cfg.fogDensity);
 
       if (cfg.skyType === 'space') {
@@ -1133,6 +1578,7 @@
       });
 
       this.setLightStrength(this.lightStrength);
+      this._initCombatOverlay();
     }
 
     _bindEvents() {
@@ -1142,6 +1588,9 @@
         this.keys[e.code] = true;
         if (e.code === 'Space' && this.isPlaying && !this.paused) {
           e.preventDefault();
+        }
+        if (e.code === 'KeyF' && !e.repeat && this.isPlaying && !this.paused) {
+          this._toggleFlashlight();
         }
         if (['Digit1', 'Digit2', 'Digit3', 'Digit4', 'Digit5'].includes(e.code)) {
           const slot = Number(e.code.replace('Digit', ''));
@@ -1247,21 +1696,26 @@
     }
 
     _applyQuality(q) {
+      this.currentQuality = q || 'high';
       this.canvas.classList.remove('pixelated');
-      if (q === 'high') {
+      if (this.currentQuality === 'high') {
         this.renderer.shadowMap.enabled = true;
         this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
         this.bloomEnabled = true;
-        if (this.bloomPass) this.bloomPass.strength = 0.55;
-      } else if (q === 'medium') {
+        if (this.bloomPass) { this.bloomPass.enabled = true; this.bloomPass.strength = 0.55; }
+        if (this.postPass) this.postPass.uniforms.uRetro.value = 0.0;
+      } else if (this.currentQuality === 'medium') {
         this.renderer.shadowMap.enabled = false;
         this.renderer.setPixelRatio(1);
         this.bloomEnabled = true;
-        if (this.bloomPass) this.bloomPass.strength = 0.38;
-      } else if (q === 'retro') {
+        if (this.bloomPass) { this.bloomPass.enabled = true; this.bloomPass.strength = 0.36; }
+        if (this.postPass) this.postPass.uniforms.uRetro.value = 0.0;
+      } else if (this.currentQuality === 'retro') {
         this.renderer.shadowMap.enabled = false;
-        this.renderer.setPixelRatio(0.45);
-        this.bloomEnabled = false;
+        this.renderer.setPixelRatio(1);
+        this.bloomEnabled = true; // Composer renderuje autentyczny shader Retro z ditheringiem Bayera 4x4!
+        if (this.bloomPass) this.bloomPass.enabled = false;
+        if (this.postPass) this.postPass.uniforms.uRetro.value = 1.0;
         this.canvas.classList.add('pixelated');
       }
       this._onResize();
@@ -1278,6 +1732,9 @@
       }
       if (this.bloomPass && this.bloomPass.resolution) {
         this.bloomPass.resolution.set(w, h);
+      }
+      if (this.postPass && this.postPass.uniforms && this.postPass.uniforms.uResolution) {
+        this.postPass.uniforms.uResolution.value.set(w, h);
       }
     }
 
@@ -1449,10 +1906,15 @@
       }, 5000);
     }
 
-    _takeDamage(amount, sourceNameOrId, isNetworkPlayer = false, bypassArmor = false) {
+    _takeDamage(amount, sourceNameOrId, isNetworkPlayer = false, bypassArmor = false, sourcePos = null) {
       if (!this.player.alive || this.roundOver) return;
       this.audio.playHurt();
       this._flashScreen(bypassArmor ? 'rgba(56, 160, 255, 0.42)' : 'rgba(210, 25, 10, 0.36)');
+      this.chromaSpike = Math.min(1.0, this.chromaSpike + 0.85);
+      this.hurtVignette = Math.min(1.0, this.hurtVignette + 0.78);
+      if (!bypassArmor) {
+        this._pushDamageDirection(sourcePos, sourceNameOrId, isNetworkPlayer);
+      }
 
       if (bypassArmor) {
         this.player.hp = 0;
@@ -1513,7 +1975,7 @@
 
       const selfDist = b.pos.distanceTo(this.player.pos);
       if (selfDist <= radius) {
-        this._takeDamage(Math.round(70 * (1 - selfDist / radius)), 'Wybuchowa Beczka', false);
+        this._takeDamage(Math.round(70 * (1 - selfDist / radius)), 'Wybuchowa Beczka', false, false, b.pos);
       }
 
       this.map.barrels.forEach((other, idx) => {
@@ -1558,7 +2020,13 @@
         }
       } else if (target.kind === 'enemy') {
         const knockDir = hitPt ? target.pos.clone().sub(hitPt).normalize() : null;
+        if (target.basePos) {
+          this._spawnBloodDecal(target.basePos, 0.65 + Math.random() * 0.45);
+        }
         this.enemies.damageEnemy(target, damage, (killed) => {
+          if (killed.basePos) {
+            this._spawnBloodDecal(killed.basePos, 1.45 + Math.random() * 0.45);
+          }
           this.player.score += killed.def.score;
           this._pushFeed(`Wyeliminowano: ${killed.def.name} (+${killed.def.score} pkt)`);
         }, knockDir);
@@ -1775,7 +2243,7 @@
             const forward = new THREE.Vector3(0, 0, -1).applyEuler(new THREE.Euler(this.player.pitch, this.player.yaw, 0, 'YXZ'));
             const targets = this._collectTargets();
 
-            this.weapons.fire(
+            const fired = this.weapons.fire(
               eyePos,
               forward,
               this.player.quadTimer > 0,
@@ -1787,6 +2255,10 @@
                 }
               }
             );
+            if (fired) {
+              const slotKick = (this.weapons.currentSlot === 2 || this.weapons.currentSlot === 3 || this.weapons.currentSlot === 4) ? 0.68 : 0.24;
+              this.crosshairSpread = Math.min(1.0, this.crosshairSpread + slotKick);
+            }
           }
         }
 
@@ -1808,7 +2280,7 @@
           this.enemies.update(
             dt,
             this.player.pos,
-            (dmg, src) => this._takeDamage(dmg, src, false),
+            (dmg, src, srcPos) => this._takeDamage(dmg, src, false, false, srcPos),
             (nextWave) => {
               this.enemies.spawnWave(nextWave);
               this._announce(`FALA ${nextWave} NADCHODZI!`);
@@ -1842,6 +2314,23 @@
         this._updateHUD();
         this._drawMinimap();
       }
+
+      // Aktualizacja uniformów filtra końcowego (aberracja chromatyczna, winieta, Quad, niskie HP)
+      this.chromaSpike = Math.max(0, this.chromaSpike - dt * 2.4);
+      this.hurtVignette = Math.max(0, this.hurtVignette - dt * 1.8);
+      if (this.postPass && this.postPass.uniforms) {
+        const quadOn = this.player.quadTimer > 0;
+        const lowHpPulse = (this.isPlaying && this.player.alive && this.player.hp < 35)
+          ? (0.35 + Math.sin(elapsed * 6.5) * 0.18)
+          : 0.0;
+        const quadPulse = quadOn ? (0.45 + Math.sin(elapsed * 5.0) * 0.15) : 0.0;
+        this.postPass.uniforms.uChroma.value = this.chromaSpike * 0.85 + (quadOn ? 0.28 : 0.0);
+        this.postPass.uniforms.uHurt.value = Math.max(this.hurtVignette, lowHpPulse);
+        this.postPass.uniforms.uQuad.value = quadPulse;
+      }
+
+      this._drawCombatOverlay(dt);
+      this._updateFlashlightBadge();
 
       if (this.composer && this.bloomEnabled) {
         this.composer.render(dt);
