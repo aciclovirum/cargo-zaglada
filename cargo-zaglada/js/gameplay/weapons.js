@@ -719,26 +719,52 @@
     }
 
     // =========================================================
-    // NORMALIZACJA DEFINICJI BRONI Z Quake.CONFIG.WEAPONS
+    // NORMALIZACJA DEFINICJI BRONI Z Quake.CONFIG.WEAPONS (niezależnie od kolejności slotów!)
     // =========================================================
+    _detectRawRole(slot, raw) {
+      const n = ((raw && raw.name) ? raw.name : '').toLowerCase();
+      if (n.includes('plazm') || n.includes('plasma')) return 'plasma';
+      if (n.includes('rail') || n.includes('szyn') || (raw && raw.type === 'rail')) return 'rail';
+      if (
+        n.includes('rakiet') || n.includes('rocket') || n.includes('wyrzut') ||
+        (raw && raw.type === 'projectile' && ((raw.splashRadius || 0) >= 3.0 || (raw.splash || 0) >= 3.0))
+      ) return 'rocket';
+      if (
+        n.includes('karabin') || n.includes('maszyn') || n.includes('rifle') ||
+        n.includes('mg') || n.includes('gwoź') || n.includes('nail') || n.includes('smg')
+      ) return 'machinegun';
+      if (
+        n.includes('strzelb') || n.includes('shotgun') || n.includes('pompk') || n.includes('dubelt') ||
+        (raw && typeof raw.pellets === 'number' && raw.pellets > 1)
+      ) return 'shotgun';
+      if (raw && raw.type === 'projectile') return slot === 5 ? 'plasma' : 'rocket';
+
+      // Fallback po numerze slotu tylko gdy brak jednoznacznej nazwy i pól w config.js
+      if (slot === 5) return 'plasma';
+      if (slot === 4) return 'rail';
+      if (slot === 3) return 'rocket';
+      if (slot === 2) return 'shotgun';
+      return 'machinegun';
+    }
+
     _getWeaponDef(slot) {
-      const defaults = {
-        1: { name: 'Karabin Maszynowy', type: 'hitscan', damage: 14, fireRate: 0.11, pellets: 1, spread: 0.018, color: 0xffcc44, ammo: 120, maxAmmo: 200 },
-        2: { name: 'Strzelba Bojowa',   type: 'hitscan', damage: 11, fireRate: 0.82, pellets: 9, spread: 0.068, color: 0xffaa33, ammo: 24,  maxAmmo: 60 },
-        3: { name: 'Wyrzutnia Rakiet',  type: 'projectile', damage: 92, fireRate: 0.88, speed: 34, splashRadius: 6.2, color: 0xff5511, ammo: 15, maxAmmo: 40 },
-        4: { name: 'Railgun',           type: 'rail',    damage: 105, fireRate: 1.38, color: 0x44f0ff, ammo: 12, maxAmmo: 30 },
-        5: { name: 'Karabin Plazmowy',  type: 'projectile', damage: 24, fireRate: 0.115, speed: 48, splashRadius: 1.8, color: 0x38d4ff, ammo: 65, maxAmmo: 120 }
+      const defaultsByRole = {
+        machinegun: { name: 'Karabin Maszynowy', type: 'hitscan',    damage: 14,  fireRate: 0.11,  pellets: 1, spread: 0.018, color: 0xffcc44, ammo: 120, maxAmmo: 200 },
+        shotgun:    { name: 'Strzelba Bojowa',   type: 'hitscan',    damage: 11,  fireRate: 0.82,  pellets: 9, spread: 0.068, color: 0xffaa33, ammo: 24,  maxAmmo: 60 },
+        rocket:     { name: 'Wyrzutnia Rakiet',  type: 'projectile', damage: 92,  fireRate: 0.88,  speed: 34,  splashRadius: 6.2, color: 0xff5511, ammo: 15, maxAmmo: 40 },
+        rail:       { name: 'Railgun',           type: 'rail',       damage: 105, fireRate: 1.38,  color: 0x44f0ff, ammo: 12, maxAmmo: 30 },
+        plasma:     { name: 'Karabin Plazmowy',  type: 'projectile', damage: 24,  fireRate: 0.115, speed: 48,  splashRadius: 1.8, color: 0x38d4ff, ammo: 65, maxAmmo: 120 }
       };
 
       const raw = (Quake.CONFIG && Quake.CONFIG.WEAPONS && Quake.CONFIG.WEAPONS[slot])
         ? Quake.CONFIG.WEAPONS[slot]
         : {};
-      const base = defaults[slot] || defaults[1];
+      const role = this._detectRawRole(slot, raw);
+      const base = defaultsByRole[role] || defaultsByRole.machinegun;
 
-      // Obsługa różnych nazw pól z config.js
       let cd = (typeof raw.cooldown === 'number') ? raw.cooldown
         : (typeof raw.fireRate === 'number' ? raw.fireRate : base.fireRate);
-      if (cd > 3.2) cd = 1.0 / cd; // Jeśli podano strzały/sek zamiast sekund
+      if (cd > 3.2) cd = 1.0 / cd;
 
       const startAmmo = (typeof raw.startAmmo === 'number') ? raw.startAmmo
         : (typeof raw.ammo === 'number' ? raw.ammo : base.ammo);
@@ -746,6 +772,7 @@
 
       return {
         slot,
+        role,
         name: raw.name || base.name,
         type: raw.type || base.type,
         damage: (typeof raw.damage === 'number') ? raw.damage : base.damage,
@@ -763,12 +790,8 @@
     }
 
     _detectSlotRole(slot, def) {
-      const n = (def.name || '').toLowerCase();
-      if (slot === 5 || n.includes('plazm') || n.includes('plasma')) return 'plasma';
-      if (def.type === 'rail' || n.includes('rail')) return 'rail';
-      if (n.includes('rakiet') || n.includes('rocket') || (def.type === 'projectile' && def.splashRadius >= 3.0)) return 'rocket';
-      if ((def.pellets && def.pellets > 1) || n.includes('strzelb') || n.includes('shotgun')) return 'shotgun';
-      return 'machinegun';
+      if (def && def.role) return def.role;
+      return this._detectRawRole(slot, def || {});
     }
 
     resetAmmo() {
@@ -1153,14 +1176,49 @@
           });
           extra.quadAuraMats.push(railGlowMat);
 
-          // Ciężka tylna obudowa kondensatorów
-          const housing = new THREE.Mesh(new THREE.BoxGeometry(0.13, 0.14, 0.34), steelDark);
-          housing.position.set(0, 0.01, 0.04);
-          // Obracający się rdzeń kondensatora widoczny z góry i boku
-          const core = new THREE.Mesh(new THREE.CylinderGeometry(0.042, 0.042, 0.24, 12), railGlowMat);
-          core.rotation.x = Math.PI / 2; core.position.set(0, 0.055, -0.02);
-          grp.add(housing, core);
-          extra.railCore = core;
+          // Otwarta od góry obudowa kondensatorów (kołyska dolna + boki, żeby świetnie było widać wirujący rdzeń S)
+          const housingBase = new THREE.Mesh(new THREE.BoxGeometry(0.13, 0.085, 0.34), steelDark);
+          housingBase.position.set(0, -0.018, 0.04);
+          const rearBlock = new THREE.Mesh(new THREE.BoxGeometry(0.13, 0.135, 0.09), steelDark);
+          rearBlock.position.set(0, 0.012, 0.165);
+          grp.add(housingBase, rearBlock);
+
+          // Smukły, obracający się rdzeń energetyczny w kształcie litery S!
+          const coreGroup = new THREE.Group();
+          coreGroup.position.set(0, 0.062, -0.02);
+
+          // Cienka tytanowa oś centralna + małe kołnierze mocujące
+          const spindle = new THREE.Mesh(new THREE.CylinderGeometry(0.005, 0.005, 0.29, 6), steelLight);
+          spindle.rotation.x = Math.PI / 2;
+          const capF = new THREE.Mesh(new THREE.CylinderGeometry(0.014, 0.014, 0.016, 8), steelLight);
+          capF.rotation.x = Math.PI / 2; capF.position.z = -0.148;
+          const capB = new THREE.Mesh(new THREE.CylinderGeometry(0.014, 0.014, 0.016, 8), steelLight);
+          capB.rotation.x = Math.PI / 2; capB.position.z = 0.132;
+          coreGroup.add(spindle, capF, capB);
+
+          // Krzywa 3D w kształcie smukłej litery S (TubeGeometry)
+          const sPts = [];
+          for (let i = 0; i <= 16; i++) {
+            const t = i / 16;
+            const z = 0.13 - t * 0.28;
+            const x = Math.sin(t * Math.PI * 2) * 0.031;
+            const y = Math.sin(t * Math.PI * 2) * 0.006;
+            sPts.push(new THREE.Vector3(x, y, z));
+          }
+          const sCurve = new THREE.CatmullRomCurve3(sPts);
+          const sTube = new THREE.Mesh(new THREE.TubeGeometry(sCurve, 32, 0.009, 8, false), railGlowMat);
+          coreGroup.add(sTube);
+
+          // Dwa jasne punkty na grzbietach litery S podkreślające ruch obrotowy w Bloomie
+          const nodeMat = new THREE.MeshBasicMaterial({ color: 0xe6ffff });
+          const node1 = new THREE.Mesh(new THREE.SphereGeometry(0.012, 8, 6), nodeMat);
+          node1.position.set(0.031, 0.006, 0.06);
+          const node2 = new THREE.Mesh(new THREE.SphereGeometry(0.012, 8, 6), nodeMat);
+          node2.position.set(-0.031, -0.006, -0.08);
+          coreGroup.add(node1, node2);
+
+          grp.add(coreGroup);
+          extra.railCore = coreGroup;
           extra.railGlowMat = railGlowMat;
 
           // Dwie równoległe szyny akceleratora z otwartym świecącym kanałem w środku!
@@ -1915,11 +1973,14 @@
       // === AKTUALIZACJA ŁUSEK, DECALI, PIERŚCIENI I DYMU ===
       this._updateShellsAndFX(dt);
 
-      // === MIKRO DRŻENIE KAMERY I KOPNIĘCIE FOV (NIE ZAKŁÓCA CELOWANIA W KOLEJNEJ KLATCE!) ===
+      // === MIKRO DRŻENIE KAMERY I KOPNIĘCIE FOV (BEZ TRWAŁEGO PRZEKRZYWIANIA POZIOMU!) ===
       if (this.shakeMag > 0.001) {
-        this.camera.rotation.z += (Math.random() - 0.5) * this.shakeMag * 1.4;
-        this.camera.rotation.x += (Math.random() - 0.5) * this.shakeMag * 0.9;
-        this.shakeMag = Math.max(0, this.shakeMag - dt * 0.16);
+        // Bezpośrednie przypisanie '=' zamiast '+=' gwarantuje, że przechył (roll) nie kumuluje się na stałe
+        this.camera.rotation.z = (Math.random() - 0.5) * this.shakeMag * 1.25;
+        this.camera.rotation.x += (Math.random() - 0.5) * this.shakeMag * 0.85;
+        this.shakeMag = Math.max(0, this.shakeMag - dt * 0.22);
+      } else if (Math.abs(this.camera.rotation.z) > 0.0001) {
+        this.camera.rotation.z = 0;
       }
       if (this.fovKick > 0.02) {
         this.fovKick = THREE.MathUtils.lerp(this.fovKick, 0, Math.min(1, dt * 14));
