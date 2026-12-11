@@ -2,6 +2,251 @@
   window.Quake = window.Quake || {};
 
   // =========================================================
+  // 0. SYSTEM CZĄSTECZEK, WIĄZEK I EKSPLOZJI HDR (Quake.ParticleSystem)
+  // =========================================================
+  class ParticleSystem {
+    constructor(scene) {
+      this.scene = scene;
+      this.particles = [];
+      this.beams = [];
+      this.blasts = [];
+
+      this._geoSpark = new THREE.BoxGeometry(0.11, 0.11, 0.11);
+      this._geoSphere = new THREE.SphereGeometry(1, 12, 10);
+      this._geoRing = new THREE.RingGeometry(0.65, 1.0, 22);
+      this._geoBeam = new THREE.CylinderGeometry(1, 1, 1, 8, 1, true);
+      this._smokeTex = this._makeSmokeTexture();
+    }
+
+    _makeSmokeTexture() {
+      const c = document.createElement('canvas');
+      c.width = 64;
+      c.height = 64;
+      const ctx = c.getContext('2d');
+      const g = ctx.createRadialGradient(32, 32, 4, 32, 32, 30);
+      g.addColorStop(0.0, 'rgba(215, 215, 220, 0.65)');
+      g.addColorStop(0.5, 'rgba(95, 95, 102, 0.34)');
+      g.addColorStop(1.0, 'rgba(40, 40, 46, 0.0)');
+      ctx.fillStyle = g;
+      ctx.fillRect(0, 0, 64, 64);
+      const tex = new THREE.CanvasTexture(c);
+      tex.needsUpdate = true;
+      return tex;
+    }
+
+    spawnBurst(pos, colorHex = 0xffaa33, count = 12, speed = 7.0) {
+      const n = Math.min(36, Math.max(1, Math.round(count || 10)));
+      const col = (colorHex !== undefined && colorHex !== null) ? colorHex : 0xffaa33;
+
+      for (let i = 0; i < n; i++) {
+        if (this.particles.length >= 260) {
+          const old = this.particles.shift();
+          this.scene.remove(old.mesh);
+          if (old.mat) old.mat.dispose();
+        }
+
+        const mat = new THREE.MeshBasicMaterial({
+          color: col,
+          transparent: true,
+          opacity: 0.95,
+          blending: THREE.AdditiveBlending,
+          depthWrite: false
+        });
+        const mesh = new THREE.Mesh(this._geoSpark, mat);
+        mesh.position.set(
+          pos.x + (Math.random() - 0.5) * 0.16,
+          pos.y + (Math.random() - 0.5) * 0.16,
+          pos.z + (Math.random() - 0.5) * 0.16
+        );
+        const sc = 0.6 + Math.random() * 1.1;
+        mesh.scale.setScalar(sc);
+        this.scene.add(mesh);
+
+        const theta = Math.random() * Math.PI * 2;
+        const phi = Math.acos(2 * Math.random() - 1);
+        const spd = speed * (0.35 + Math.random() * 0.85);
+        const vel = new THREE.Vector3(
+          Math.sin(phi) * Math.cos(theta) * spd,
+          Math.abs(Math.cos(phi)) * spd * 0.85 + 1.4,
+          Math.sin(phi) * Math.sin(theta) * spd
+        );
+
+        const life = 0.28 + Math.random() * 0.42;
+        this.particles.push({ mesh, mat, vel, life, maxLife: life, startScale: sc, gravity: 16.0 });
+      }
+    }
+
+    spawnBeam(start, end, colorHex = 0xffcc44, radius = 0.03, duration = 0.14) {
+      if (!start || !end) return;
+      const dir = new THREE.Vector3().subVectors(end, start);
+      const len = dir.length();
+      if (len < 0.05) return;
+
+      const mat = new THREE.MeshBasicMaterial({
+        color: colorHex !== undefined ? colorHex : 0xffcc44,
+        transparent: true,
+        opacity: 0.92,
+        blending: THREE.AdditiveBlending,
+        side: THREE.DoubleSide,
+        depthWrite: false
+      });
+
+      const mesh = new THREE.Mesh(this._geoBeam, mat);
+      mesh.position.copy(start).addScaledVector(dir, 0.5);
+      mesh.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir.normalize());
+      const r = Math.max(0.008, radius || 0.025);
+      mesh.scale.set(r, len, r);
+      this.scene.add(mesh);
+
+      const dur = Math.max(0.04, duration || 0.12);
+      this.beams.push({ mesh, mat, life: dur, maxLife: dur, baseR: r, len });
+    }
+
+    spawnExplosion(pos, colorHex = 0xff5511, radius = 6.0) {
+      const col = colorHex !== undefined ? colorHex : 0xff5511;
+      const scaleMax = Math.max(1.8, (radius || 6.0) * 0.58);
+
+      // 1. Biały gorący rdzeń wybuchu (łapie Bloom)
+      const coreMat = new THREE.MeshBasicMaterial({
+        color: 0xfff2cc,
+        transparent: true,
+        opacity: 0.96,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false
+      });
+      const core = new THREE.Mesh(this._geoSphere, coreMat);
+      core.position.copy(pos);
+      core.scale.setScalar(0.25);
+      this.scene.add(core);
+      this.blasts.push({ mesh: core, mat: coreMat, life: 0.24, maxLife: 0.24, maxScale: scaleMax * 0.65, isRing: false });
+
+      // 2. Zewnętrzna ognista kula
+      const fireMat = new THREE.MeshBasicMaterial({
+        color: col,
+        transparent: true,
+        opacity: 0.85,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false
+      });
+      const fire = new THREE.Mesh(this._geoSphere, fireMat);
+      fire.position.copy(pos);
+      fire.scale.setScalar(0.35);
+      this.scene.add(fire);
+      this.blasts.push({ mesh: fire, mat: fireMat, life: 0.44, maxLife: 0.44, maxScale: scaleMax, isRing: false });
+
+      // 3. Pozioma fala uderzeniowa
+      const ringMat = new THREE.MeshBasicMaterial({
+        color: 0xffbb55,
+        transparent: true,
+        opacity: 0.88,
+        blending: THREE.AdditiveBlending,
+        side: THREE.DoubleSide,
+        depthWrite: false
+      });
+      const ring = new THREE.Mesh(this._geoRing, ringMat);
+      ring.position.copy(pos);
+      ring.rotation.x = -Math.PI / 2;
+      ring.scale.setScalar(0.3);
+      this.scene.add(ring);
+      this.blasts.push({ mesh: ring, mat: ringMat, life: 0.46, maxLife: 0.46, maxScale: scaleMax * 1.6, isRing: true });
+
+      // 4. Rozbryzg iskier + chmury ciemnego dymu po wybuchu
+      this.spawnBurst(pos, col, 22, 12.5);
+      this.spawnBurst(pos, 0xffe088, 12, 9.5);
+
+      for (let i = 0; i < 6; i++) {
+        const smMat = new THREE.SpriteMaterial({
+          map: this._smokeTex,
+          color: 0x3a3634,
+          transparent: true,
+          opacity: 0.62,
+          depthWrite: false
+        });
+        const sp = new THREE.Sprite(smMat);
+        sp.position.set(
+          pos.x + (Math.random() - 0.5) * 1.4,
+          pos.y + Math.random() * 0.8,
+          pos.z + (Math.random() - 0.5) * 1.4
+        );
+        const startS = 0.8 + Math.random() * 0.7;
+        sp.scale.setScalar(startS);
+        this.scene.add(sp);
+        this.particles.push({
+          mesh: sp,
+          mat: smMat,
+          vel: new THREE.Vector3((Math.random() - 0.5) * 2.4, 1.8 + Math.random() * 2.2, (Math.random() - 0.5) * 2.4),
+          life: 0.85 + Math.random() * 0.45,
+          maxLife: 1.3,
+          startScale: startS,
+          gravity: -1.2,
+          isSmoke: true
+        });
+      }
+    }
+
+    update(dt) {
+      // Iskry i dym
+      for (let i = this.particles.length - 1; i >= 0; i--) {
+        const p = this.particles[i];
+        p.life -= dt;
+        p.vel.y -= p.gravity * dt;
+        p.mesh.position.addScaledVector(p.vel, dt);
+
+        const frac = Math.max(0, p.life / p.maxLife);
+        if (p.isSmoke) {
+          p.mesh.scale.setScalar(p.startScale * (1 + (1 - frac) * 2.6));
+          p.mat.opacity = frac * 0.55;
+        } else {
+          p.mesh.rotation.x += dt * 10;
+          p.mesh.rotation.y += dt * 12;
+          p.mesh.scale.setScalar(Math.max(0.01, p.startScale * frac));
+          p.mat.opacity = frac;
+        }
+
+        if (p.life <= 0) {
+          this.scene.remove(p.mesh);
+          p.mat.dispose();
+          this.particles.splice(i, 1);
+        }
+      }
+
+      // Wiązki strzałów i Railguna
+      for (let i = this.beams.length - 1; i >= 0; i--) {
+        const b = this.beams[i];
+        b.life -= dt;
+        const frac = Math.max(0, b.life / b.maxLife);
+        const curR = Math.max(0.002, b.baseR * (0.25 + frac * 0.75));
+        b.mesh.scale.set(curR, b.len, curR);
+        b.mat.opacity = frac * 0.92;
+        if (b.life <= 0) {
+          this.scene.remove(b.mesh);
+          b.mat.dispose();
+          this.beams.splice(i, 1);
+        }
+      }
+
+      // Kule ognia i fale uderzeniowe eksplozji
+      for (let i = this.blasts.length - 1; i >= 0; i--) {
+        const bl = this.blasts[i];
+        bl.life -= dt;
+        const progress = 1 - Math.max(0, bl.life / bl.maxLife);
+        const ease = 1 - Math.pow(1 - progress, 3);
+        bl.mesh.scale.setScalar(0.2 + ease * bl.maxScale);
+        bl.mat.opacity = Math.max(0, (1 - progress) * (bl.isRing ? 0.88 : 0.92));
+        if (bl.life <= 0) {
+          this.scene.remove(bl.mesh);
+          bl.mat.dispose();
+          this.blasts.splice(i, 1);
+        }
+      }
+    }
+  }
+
+  if (!Quake.ParticleSystem) {
+    Quake.ParticleSystem = ParticleSystem;
+  }
+
+  // =========================================================
   // 1. PROCEDURALNA FABRYKA TEKSTUR PBR 512x512 I EFEKTÓW DLA BRONI
   // =========================================================
   class WeaponAssetFactory {
