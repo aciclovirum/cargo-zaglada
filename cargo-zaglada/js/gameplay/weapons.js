@@ -601,6 +601,116 @@
       return tex;
     }
 
+    // Generator tekstur PBR 512x512 dla odblokowywanych skórek broni (Stal CNC, Beton '94, Metro Neon, Krwawy Chrom, Złoto Mistrza)
+    createSkinTextures(skinId = 'cnc', tone = 'mid') {
+      const key = `skin_tex_${skinId}_${tone}`;
+      if (this._cache.has(key)) return this._cache.get(key);
+
+      const size = 256;
+      const cA = this._makeCanvas(size, size);
+      const cR = this._makeCanvas(size, size);
+      const cE = this._makeCanvas(size, size);
+      const ctxA = cA.getContext('2d');
+      const ctxR = cR.getContext('2d');
+      const ctxE = cE.getContext('2d');
+
+      ctxE.fillStyle = '#000000'; ctxE.fillRect(0, 0, size, size);
+      let metalness = 0.86;
+      let roughness = 0.68;
+      let emissiveHex = 0x000000;
+      let emissiveInt = 0.0;
+
+      if (skinId === 'beton94') {
+        // Rdza / Beton '94 — surowy oliwkowy beton + plamy rdzy + zacieki
+        const base = tone === 'dark' ? '#3a3b36' : (tone === 'light' ? '#7a7568' : '#57584e');
+        ctxA.fillStyle = base; ctxA.fillRect(0, 0, size, size);
+        ctxR.fillStyle = '#b8b8b8'; ctxR.fillRect(0, 0, size, size);
+        for (let i = 0; i < 65; i++) {
+          const rx = this._hash(i, 1, 81) * size, ry = this._hash(i, 2, 81) * size;
+          const rr = 6 + this._hash(i, 3, 81) * 24;
+          ctxA.fillStyle = i % 3 === 0 ? 'rgba(148, 62, 24, 0.42)' : 'rgba(42, 38, 34, 0.24)';
+          ctxA.beginPath(); ctxA.arc(rx, ry, rr, 0, Math.PI * 2); ctxA.fill();
+        }
+        ctxA.strokeStyle = 'rgba(20, 18, 15, 0.65)'; ctxA.lineWidth = 4;
+        ctxA.strokeRect(4, 4, size - 8, size - 8);
+        ctxA.fillStyle = 'rgba(230, 200, 95, 0.62)';
+        ctxA.font = 'bold 26px monospace'; ctxA.fillText('BETON 94', 18, 46);
+        metalness = 0.52; roughness = 0.86;
+      } else if (skinId === 'metro_neon') {
+        // Metro Neon — głęboki antracyt + świecące cyjanowe i złote ścieżki obwodów!
+        const base = tone === 'dark' ? '#101826' : (tone === 'light' ? '#243a59' : '#172538');
+        ctxA.fillStyle = base; ctxA.fillRect(0, 0, size, size);
+        ctxR.fillStyle = '#424242'; ctxR.fillRect(0, 0, size, size);
+        const lineCol = tone === 'light' ? '#ffd238' : '#38e8ff';
+        ctxA.strokeStyle = lineCol; ctxA.lineWidth = 3;
+        ctxE.strokeStyle = lineCol; ctxE.lineWidth = 4;
+        for (let y = 24; y < size; y += 48) {
+          ctxA.beginPath(); ctxA.moveTo(0, y); ctxA.lineTo(96, y); ctxA.lineTo(128, y + 18); ctxA.lineTo(size, y + 18); ctxA.stroke();
+          ctxE.beginPath(); ctxE.moveTo(0, y); ctxE.lineTo(96, y); ctxE.lineTo(128, y + 18); ctxE.lineTo(size, y + 18); ctxE.stroke();
+        }
+        metalness = 0.82; roughness = 0.42;
+        emissiveHex = tone === 'light' ? 0xffb828 : 0x38d4ff;
+        emissiveInt = 0.85;
+      } else if (skinId === 'blood_chrome') {
+        // Krwawy Chrom — lustrzany ciemny chrom z metalicznymi szkarłatnymi pasami i rozbryzgami
+        const grad = ctxA.createLinearGradient(0, 0, size, size);
+        grad.addColorStop(0.0, tone === 'dark' ? '#181418' : '#3c3842');
+        grad.addColorStop(0.5, tone === 'light' ? '#8c8a96' : '#524e58');
+        grad.addColorStop(1.0, '#1e161a');
+        ctxA.fillStyle = grad; ctxA.fillRect(0, 0, size, size);
+        ctxR.fillStyle = '#242424'; ctxR.fillRect(0, 0, size, size);
+        for (let i = 0; i < 42; i++) {
+          const bx = this._hash(i, 1, 93) * size, by = this._hash(i, 2, 93) * size;
+          const br = 4 + this._hash(i, 3, 93) * 18;
+          ctxA.fillStyle = i % 2 === 0 ? 'rgba(180, 18, 28, 0.72)' : 'rgba(120, 8, 16, 0.65)';
+          ctxA.beginPath(); ctxA.arc(bx, by, br, 0, Math.PI * 2); ctxA.fill();
+        }
+        ctxE.fillStyle = '#c81420'; ctxE.fillRect(0, 122, size, 8);
+        ctxA.fillStyle = '#ff2838'; ctxA.fillRect(0, 122, size, 8);
+        metalness = 0.96; roughness = 0.24;
+        emissiveHex = 0xff2233; emissiveInt = 0.55;
+      } else if (skinId === 'master_gold') {
+        // Złoto Mistrza — szczotkowane 24-karatowe złoto z czarnymi wstawkami karbonowymi!
+        const isDarkPart = (tone === 'dark');
+        const grad = ctxA.createLinearGradient(0, 0, size, size);
+        if (isDarkPart) {
+          grad.addColorStop(0.0, '#1c1a16'); grad.addColorStop(1.0, '#2e2920');
+        } else {
+          grad.addColorStop(0.0, '#ffe27a'); grad.addColorStop(0.45, '#d99f24'); grad.addColorStop(1.0, '#8f6010');
+        }
+        ctxA.fillStyle = grad; ctxA.fillRect(0, 0, size, size);
+        ctxR.fillStyle = isDarkPart ? '#585858' : '#262626'; ctxR.fillRect(0, 0, size, size);
+        // Szczotkowany połysk i złoty grawer
+        for (let i = 0; i < 450; i++) {
+          const y = this._hash(i, 1, 77) * size;
+          ctxA.fillStyle = isDarkPart ? 'rgba(255, 215, 110, 0.08)' : 'rgba(255, 250, 210, 0.18)';
+          ctxA.fillRect(0, y, size, 1.4);
+        }
+        ctxA.strokeStyle = isDarkPart ? '#e6b235' : '#4a3208';
+        ctxA.lineWidth = 4; ctxA.strokeRect(8, 8, size - 16, size - 16);
+        if (!isDarkPart) {
+          ctxE.strokeStyle = '#ffbe38'; ctxE.lineWidth = 3; ctxE.strokeRect(12, 12, size - 24, size - 24);
+          emissiveHex = 0xffb830; emissiveInt = 0.32;
+        }
+        metalness = isDarkPart ? 0.65 : 0.95; roughness = isDarkPart ? 0.52 : 0.24;
+      } else {
+        // Domyślna Stal CNC
+        return null;
+      }
+
+      const res = {
+        map: this._tex(cA),
+        roughnessMap: this._tex(cR),
+        emissiveMap: emissiveInt > 0 ? this._tex(cE) : null,
+        emissiveHex,
+        emissiveInt,
+        metalness,
+        roughness
+      };
+      this._cache.set(key, res);
+      return res;
+    }
+
     getHoloReticleTexture(colorHex = '#44f2ff') {
       const key = `holo_${colorHex}`;
       if (this._cache.has(key)) return this._cache.get(key);
@@ -649,6 +759,15 @@
       this.time = 0;
       this.isZoomed = false;
       this.zoomFactor = 0;
+      this.currentSkin = 'cnc';
+      this.perkMods = {
+        noSelfBlastDamage: false,
+        rocketJumpBoost: 1.0,
+        fireRateMult: 1.0,
+        plasmaHeatMult: 1.0,
+        plasmaCoolMult: 1.0,
+        empCdMult: 1.0
+      };
 
       // System przegrzewania Lufy Plazmy (Slot 5 — synchronizowany z HUD w main.js)
       this.plasmaHeat = 0;
@@ -797,6 +916,46 @@
       return this._detectRawRole(slot, def || {});
     }
 
+    setPerkModifiers(mods) {
+      this.perkMods = Object.assign({
+        noSelfBlastDamage: false,
+        rocketJumpBoost: 1.0,
+        fireRateMult: 1.0,
+        plasmaHeatMult: 1.0,
+        plasmaCoolMult: 1.0,
+        empCdMult: 1.0
+      }, mods || {});
+    }
+
+    applySkin(skinId = 'cnc') {
+      this.currentSkin = skinId || 'cnc';
+      if (!this._skinTargets) return;
+      for (const entry of this._skinTargets) {
+        const m = entry.mat;
+        if (this.currentSkin === 'cnc') {
+          m.map = entry.orig.map;
+          m.roughnessMap = entry.orig.roughnessMap;
+          m.emissiveMap = null;
+          m.emissive.setHex(0x000000);
+          m.emissiveIntensity = 0;
+          m.metalness = entry.orig.metalness;
+          m.roughness = entry.orig.roughness;
+        } else {
+          const sk = this.assets.createSkinTextures(this.currentSkin, entry.tone);
+          if (sk) {
+            m.map = sk.map;
+            m.roughnessMap = sk.roughnessMap;
+            m.emissiveMap = sk.emissiveMap;
+            m.emissive.setHex(sk.emissiveHex);
+            m.emissiveIntensity = sk.emissiveInt;
+            m.metalness = sk.metalness;
+            m.roughness = sk.roughness;
+          }
+        }
+        m.needsUpdate = true;
+      }
+    }
+
     resetAmmo() {
       for (let s = 1; s <= 5; s++) {
         const def = this._getWeaponDef(s);
@@ -927,6 +1086,14 @@
       const copper = this.assets.getCopperCoilMaterial();
       const hazardRocket = this.assets.getHazardMaterial('RKT-88');
       const hazardPlasma = this.assets.getHazardMaterial('PLZ-V');
+
+      this._skinTargets = [
+        { mat: steelDark,    tone: 'dark',  orig: { map: steelDark.map, roughnessMap: steelDark.roughnessMap, metalness: steelDark.metalness, roughness: steelDark.roughness } },
+        { mat: steelMid,     tone: 'mid',   orig: { map: steelMid.map, roughnessMap: steelMid.roughnessMap, metalness: steelMid.metalness, roughness: steelMid.roughness } },
+        { mat: steelLight,   tone: 'light', orig: { map: steelLight.map, roughnessMap: steelLight.roughnessMap, metalness: steelLight.metalness, roughness: steelLight.roughness } },
+        { mat: hazardRocket, tone: 'mid',   orig: { map: hazardRocket.map, roughnessMap: hazardRocket.roughnessMap, metalness: hazardRocket.metalness, roughness: hazardRocket.roughness } },
+        { mat: hazardPlasma, tone: 'mid',   orig: { map: hazardPlasma.map, roughnessMap: hazardPlasma.roughnessMap, metalness: hazardPlasma.metalness, roughness: hazardPlasma.roughness } }
+      ];
 
       for (let slot = 1; slot <= 5; slot++) {
         const def = this._getWeaponDef(slot);
@@ -1507,7 +1674,7 @@
     // =========================================================
     // 5. STRZELANIE (FIRE) — HITSCAN, RAILGUN HELIX, RAKIETY, PLAZMA
     // =========================================================
-    fire(eyePos, forward, isQuad, targets, onTargetHit, onNetShot) {
+    fire(eyePos, forward, isQuad, targets, onTargetHit, onNetShot, onRailResult = null) {
       this.quadVisualActive = Boolean(isQuad);
       if (this.fireCooldown > 0) return false;
 
@@ -1526,7 +1693,7 @@
         this.ammo[slot] -= 1;
       }
 
-      this.fireCooldown = def.cooldown;
+      this.fireCooldown = def.cooldown * (this.perkMods.fireRateMult || 1.0);
       const dmgMult = isQuad ? 4 : 1;
       const shotColor = isQuad ? 0xc77dff : def.color;
 
@@ -1588,7 +1755,7 @@
         this.recoilZ = Math.min(0.09, this.recoilZ + 0.042);
         this.recoilPitch = Math.min(0.11, this.recoilPitch + 0.032);
         this.shakeMag = Math.max(this.shakeMag, 0.010);
-        this.plasmaHeat = Math.min(1.0, this.plasmaHeat + 0.085);
+        this.plasmaHeat = Math.min(1.0, this.plasmaHeat + 0.085 * (this.perkMods.plasmaHeatMult || 1.0));
         if (this.plasmaHeat >= 1.0) {
           this.plasmaOverheated = true;
           this.plasmaLockTimer = 2.5;
@@ -1616,7 +1783,7 @@
           let endPt = wall.point;
           if (tHits.length > 0) {
             endPt = tHits[0].point;
-            if (onTargetHit) onTargetHit(tHits[0].target, def.damage * dmgMult, endPt);
+            if (onTargetHit) onTargetHit(tHits[0].target, def.damage * dmgMult, endPt, role);
           } else if (wall.hit) {
             this._spawnDecal(wall.point, wall.normal, 'bullet', role === 'shotgun' ? 0.22 : 0.26);
             if (this.particles && this.particles.spawnBurst && (p < 4)) {
@@ -1638,9 +1805,14 @@
         const wall = this._raycastWorld(eyePos, forward, 180);
         // Railgun przebija wszystkich wrogów na linii strzału!
         const tHits = this._raycastTargets(eyePos, forward, wall.dist, targets, true);
+        let hitCombatant = false;
         for (const h of tHits) {
-          if (onTargetHit) onTargetHit(h.target, def.damage * dmgMult, h.point);
+          if (h.target && (h.target.kind === 'enemy' || h.target.kind === 'bot' || h.target.kind === 'player')) {
+            hitCombatant = true;
+          }
+          if (onTargetHit) onTargetHit(h.target, def.damage * dmgMult, h.point, 'rail');
         }
+        if (onRailResult) onRailResult(hitCombatant);
         if (wall.hit) {
           this._spawnDecal(wall.point, wall.normal, 'rail', 0.65);
           this._spawnShockRing(wall.point, wall.normal, shotColor, 1.35, 0.35);
@@ -1749,7 +1921,7 @@
           }
           this.ammo[slot] -= cost;
         }
-        this.altCooldown = 2.4;
+        this.altCooldown = 2.4 * (this.perkMods.fireRateMult || 1.0);
         this.fireCooldown = Math.max(this.fireCooldown, 0.35);
 
         this.camera.updateMatrixWorld(true);
@@ -1802,8 +1974,8 @@
           if (this.ammo[slot] < cost) return false;
           this.ammo[slot] -= cost;
         }
-        this.fireCooldown = Math.max(1.15, def.cooldown * 1.45);
-        this.altCooldown = 1.25;
+        this.fireCooldown = Math.max(0.75, def.cooldown * 1.45 * (this.perkMods.fireRateMult || 1.0));
+        this.altCooldown = 1.25 * (this.perkMods.fireRateMult || 1.0);
 
         this.camera.updateMatrixWorld(true);
         const model = this.models[slot];
@@ -1843,7 +2015,7 @@
           let endPt = wall.point;
           if (tHits.length > 0) {
             endPt = tHits[0].point;
-            if (onTargetHit) onTargetHit(tHits[0].target, def.damage * dmgMult, endPt);
+            if (onTargetHit) onTargetHit(tHits[0].target, def.damage * dmgMult, endPt, 'shotgun');
           } else if (wall.hit) {
             if (p % 2 === 0) this._spawnDecal(wall.point, wall.normal, 'bullet', 0.22);
             if (p < 6 && this.particles && this.particles.spawnBurst) {
@@ -1870,7 +2042,7 @@
         this.plasmaHeat = 0;
         this.plasmaOverheated = false;
         this.plasmaLockTimer = 0;
-        this.altCooldown = 3.2;
+        this.altCooldown = 3.2 * (this.perkMods.empCdMult || 1.0) * (this.perkMods.fireRateMult || 1.0);
 
         const center = (playerPos ? playerPos.clone() : eyePos.clone()).add(new THREE.Vector3(0, 1.0, 0));
         this._spawnShockRing(center, null, 0x44f0ff, 9.5, 0.45);
@@ -1893,7 +2065,7 @@
               t.vel.z += push.z * 16.0;
             }
             if (onTargetHit) {
-              onTargetHit(t, Math.round(32 * heatBonus * dmgMult * (1 - d / (empRadius * 1.25))), center);
+              onTargetHit(t, Math.round(32 * heatBonus * dmgMult * (1 - d / (empRadius * 1.25))), center, 'emp');
             }
           }
         }
@@ -2176,13 +2348,13 @@
       // Chłodzenie Plazmy (Slot 5)
       if (this.plasmaOverheated) {
         this.plasmaLockTimer = Math.max(0, this.plasmaLockTimer - dt);
-        this.plasmaHeat = Math.max(0, this.plasmaHeat - 0.40 * dt);
+        this.plasmaHeat = Math.max(0, this.plasmaHeat - 0.40 * (this.perkMods.plasmaCoolMult || 1.0) * dt);
         if (this.plasmaLockTimer <= 0 || this.plasmaHeat <= 0.02) {
           this.plasmaOverheated = false;
           this.plasmaLockTimer = 0;
         }
       } else if (this.plasmaHeat > 0) {
-        this.plasmaHeat = Math.max(0, this.plasmaHeat - 0.30 * dt);
+        this.plasmaHeat = Math.max(0, this.plasmaHeat - 0.30 * (this.perkMods.plasmaCoolMult || 1.0) * dt);
       }
 
       // Wygaszanie rozbłysku lufy i dynamicznych świateł wybuchów
@@ -2434,7 +2606,7 @@
                   const d = boomPos.distanceTo(t.pos);
                   if (d <= p.splashRadius) {
                     const mult = t === directTarget ? 1.0 : Math.max(0.2, 1 - d / p.splashRadius);
-                    onTargetHit(t, Math.round(p.damage * mult), boomPos);
+                    onTargetHit(t, Math.round(p.damage * mult), boomPos, p.isGrenade ? 'grenade' : 'rocket');
                   }
                 }
               }
@@ -2448,15 +2620,16 @@
                 }
                 if (selfDist <= p.splashRadius) {
                   const falloff = 1 - selfDist / p.splashRadius;
+                  const rjMult = (this.perkMods && this.perkMods.rocketJumpBoost) ? this.perkMods.rocketJumpBoost : 1.0;
                   if (playerVel) {
                     const push = pCenter.clone().sub(boomPos);
                     if (push.lengthSq() < 0.01) push.set(0, 1, 0);
                     push.normalize();
-                    playerVel.x += push.x * (12.5 * falloff);
-                    playerVel.y = Math.max(playerVel.y, 13.5 * falloff + 4.5);
-                    playerVel.z += push.z * (12.5 * falloff);
+                    playerVel.x += push.x * (12.5 * falloff * rjMult);
+                    playerVel.y = Math.max(playerVel.y, (13.5 * falloff + 4.5) * rjMult);
+                    playerVel.z += push.z * (12.5 * falloff * rjMult);
                   }
-                  const selfDmg = Math.round(30 * falloff);
+                  const selfDmg = (this.perkMods && this.perkMods.noSelfBlastDamage) ? 0 : Math.round(30 * falloff);
                   if (onSelfDamage && selfDmg > 2) onSelfDamage(selfDmg);
                 }
               }
@@ -2469,7 +2642,7 @@
               this._triggerBlastLight(boomPos, p.colorHex, 2.2, 0.16);
               if (hitNormal) this._spawnDecal(boomPos, hitNormal, 'plasma', 0.42);
               if (p.isLocal && directTarget && onTargetHit) {
-                onTargetHit(directTarget, Math.round(p.damage), boomPos);
+                onTargetHit(directTarget, Math.round(p.damage), boomPos, 'plasma');
               }
             }
           }

@@ -549,7 +549,12 @@
       this.weapons = new Quake.WeaponSystem(this.scene, this.camera, this.physics, this.particles, this.audio);
       this.enemies = new Quake.EnemyManager(this.scene, null, this.physics, this.particles, this.audio);
       this.bots = Quake.BotManager ? new Quake.BotManager(this.scene, null, this.physics, this.particles, this.audio) : null;
+      this.progression = Quake.ProgressionManager ? new Quake.ProgressionManager(this.audio) : null;
+      if (this.progression && this.weapons && this.weapons.applySkin) {
+        this.weapons.applySkin(this.progression.options.selectedSkin || 'cnc');
+      }
       this.skirmishLimit = 15;
+      this.perkChoosing = false;
       this.thirdPerson = false;
       this.localAvatarRig = null;
       this.localAvatarColor = null;
@@ -616,7 +621,8 @@
         dashRegen: 0,
         dashActiveTimer: 0,
         bunnyWindow: 0,
-        wasGrounded: false
+        wasGrounded: false,
+        airJumpsLeft: 0
       };
 
       this.keys = {};
@@ -1920,7 +1926,9 @@
       }
       el.style.display = this.isPlaying ? 'block' : 'none';
       const spd = Math.hypot(this.player.vel.x, this.player.vel.z);
-      const pips = (this.player.dashCharges >= 1 ? '■' : '□') + ' ' + (this.player.dashCharges >= 2 ? '■' : '□');
+      const maxDashHud = 2 + ((this._getPerkMods().extraDashCharges) || 0);
+      let pips = '';
+      for (let dIdx = 1; dIdx <= maxDashHud; dIdx++) pips += (dIdx > 1 ? ' ' : '') + (this.player.dashCharges >= dIdx ? '■' : '□');
       el.textContent = `[V] ${this.thirdPerson ? '3.OS' : 'FPS'} | [Q] DASH: ${pips} | ${spd.toFixed(1)} m/s`;
       el.style.color = spd > 14.5 ? '#7ae582' : '#bfefff';
     }
@@ -2276,7 +2284,147 @@
             this.audio.setMusicVolume(e.target.value);
             document.getElementById('music-val').textContent = Math.round(e.target.value * 100) + '%';
           });
+
+          // 4. Opcjonalne tryby (Perki, Medale), wybór skórki broni oraz przycisk Profil / Rekordy
+          if (this.progression && !document.getElementById('cz-opt-panel')) {
+            const optBox = document.createElement('div');
+            optBox.id = 'cz-opt-panel';
+            optBox.className = 'cz-opt-panel';
+            optBox.innerHTML = `
+              <div class="cz-opt-title">OPCJE ROZGRYWKI (WSZYSTKO OPCJONALNE)</div>
+              <label class="cz-toggle-row">
+                <span>Karty Perków między falami (Solo)</span>
+                <input type="checkbox" id="opt-perks" ${this.progression.options.perksEnabled ? 'checked' : ''} />
+              </label>
+              <label class="cz-toggle-row">
+                <span>Medale bojowe i Combo na ekranie</span>
+                <input type="checkbox" id="opt-medals" ${this.progression.options.medalsEnabled ? 'checked' : ''} />
+              </label>
+              <div class="form-row" style="margin:2px 0 0;">
+                <label for="select-skin" style="font-size:12px;">Skórka broni (wszystkie tryby):</label>
+                <select id="select-skin"></select>
+              </div>
+              <button type="button" id="btn-profile" class="cz-prof-btn" style="width:100%;margin-top:2px;border-color:#ffd238;color:#ffd238;">
+                🏆 PROFIL, REKORDY I SKÓRKI
+              </button>
+            `;
+            musRow.insertAdjacentElement('afterend', optBox);
+
+            this._refreshSkinDropdown();
+
+            document.getElementById('opt-perks').addEventListener('change', (e) => {
+              this.progression.setOption('perksEnabled', Boolean(e.target.checked));
+            });
+            document.getElementById('opt-medals').addEventListener('change', (e) => {
+              this.progression.setOption('medalsEnabled', Boolean(e.target.checked));
+            });
+            document.getElementById('select-skin').addEventListener('change', (e) => {
+              const sid = e.target.value;
+              if (this.progression.isSkinUnlocked(sid)) {
+                this.progression.setOption('selectedSkin', sid);
+                if (this.weapons && this.weapons.applySkin) this.weapons.applySkin(sid);
+              } else {
+                this._refreshSkinDropdown();
+              }
+            });
+            document.getElementById('btn-profile').addEventListener('click', () => {
+              this.progression.openProfileModal((skinId) => {
+                if (this.weapons && this.weapons.applySkin) this.weapons.applySkin(skinId);
+                this._refreshSkinDropdown();
+              });
+            });
+          }
         }
+      }
+    }
+
+    _refreshSkinDropdown() {
+      const sel = document.getElementById('select-skin');
+      if (!sel || !this.progression || !Quake.WEAPON_SKINS) return;
+      sel.innerHTML = '';
+      for (const s of Quake.WEAPON_SKINS) {
+        const unlocked = this.progression.isSkinUnlocked(s.id);
+        const opt = document.createElement('option');
+        opt.value = s.id;
+        opt.disabled = !unlocked;
+        opt.textContent = unlocked ? s.name : `🔒 ${s.name} (${s.reqText})`;
+        if (this.progression.options.selectedSkin === s.id) opt.selected = true;
+        sel.appendChild(opt);
+      }
+    }
+
+    _getPerkMods() {
+      if (!this.progression) {
+        return {
+          noSelfBlastDamage: false, rocketJumpBoost: 1.0, extraAirJumps: 0,
+          vampHeal: 0, fireRateMult: 1.0, plasmaHeatMult: 1.0, plasmaCoolMult: 1.0,
+          empCdMult: 1.0, extraDashCharges: 0, dashRegenMult: 1.0,
+          bonusMaxArmor: 0, waveArmorRefill: 0, chainBlast: false
+        };
+      }
+      return this.progression.getModifiers(this.mode === 'solo');
+    }
+
+    _syncPerkModsToSystems() {
+      const mods = this._getPerkMods();
+      if (this.weapons && this.weapons.setPerkModifiers) {
+        this.weapons.setPerkModifiers(mods);
+      }
+      return mods;
+    }
+
+    _triggerChainBlast(originPos, excludeEnemy) {
+      const radius = 5.6;
+      if (this.particles && this.particles.spawnExplosion) {
+        this.particles.spawnExplosion(originPos, 0xc77dff, radius);
+      } else if (this.particles && this.particles.spawnBurst) {
+        this.particles.spawnBurst(originPos, 0xc77dff, 22, 10.0);
+      }
+      if (this.audio && this.audio.playExplosion) {
+        this.audio.playExplosion(originPos, 0.72);
+      }
+      if (this.mode === 'solo' && this.enemies) {
+        for (const other of this.enemies.enemies) {
+          if (!other.alive || other === excludeEnemy) continue;
+          const d = originPos.distanceTo(other.pos);
+          if (d <= radius) {
+            const push = other.pos.clone().sub(originPos).normalize();
+            this.enemies.damageEnemy(other, Math.round(58 * (1 - d / (radius * 1.2))), (k) => {
+              this._onEnemyKilledHook(k, 'chain', false);
+            }, push);
+          }
+        }
+      }
+    }
+
+    _onEnemyKilledHook(killed, causeRole = 'hitscan', viaExplosionEnv = false) {
+      if (!killed) return;
+      const mods = this._getPerkMods();
+
+      if (killed.basePos) {
+        this._spawnBloodDecal(killed.basePos, 1.45 + Math.random() * 0.45);
+      }
+      this.player.score += killed.def.score;
+
+      // Perk: Wampiryzm (+HP za zabójstwo)
+      if (mods.vampHeal > 0 && this.player.alive) {
+        this.player.hp = Math.min(Quake.CONFIG.PLAYER.MAX_HEALTH, this.player.hp + mods.vampHeal);
+      }
+
+      // Medale, XP i odblokowania skórek
+      if (this.progression) {
+        const isAirborne = Boolean(killed.flying || killed.pouncing || killed._aiAirVel);
+        const bonus = this.progression.registerKill(
+          { isAirborne, viaExplosionEnv, isBot: false },
+          () => this._refreshSkinDropdown()
+        );
+        if (bonus > 0) this.player.score += bonus;
+        this.progression.recordSoloProgress(this.currentMapId, this.enemies.wave, this.player.score, () => this._refreshSkinDropdown());
+      }
+
+      // Perk: Łańcuchowa Detonacja (przy zabiciu rakietą, granatem, railgunem lub wybuchem — bez nieskończonej pętli!)
+      if (mods.chainBlast && causeRole !== 'chain' && (causeRole === 'rocket' || causeRole === 'grenade' || causeRole === 'rail' || viaExplosionEnv)) {
+        this._triggerChainBlast(killed.pos.clone(), killed);
       }
     }
 
@@ -2285,8 +2433,27 @@
 
       document.addEventListener('keydown', (e) => {
         this.keys[e.code] = true;
+
+        // Klawisze 1-3 podczas wyboru karty perku między falami
+        if (this.perkChoosing && this.progression && this.progression.pickerVisible) {
+          if (e.code === 'Digit1' || e.code === 'Digit2' || e.code === 'Digit3') {
+            e.preventDefault();
+            this.progression.choosePerkIndex(Number(e.code.replace('Digit', '')) - 1);
+          }
+          return;
+        }
+
         if (e.code === 'Space' && this.isPlaying && !this.paused) {
           e.preventDefault();
+          // Perk: Podwójny Skok w powietrzu (tylko przy świeżym wciśnięciu Spacji)
+          if (!e.repeat && this.player.alive && !this.player.grounded && this.player.airJumpsLeft > 0) {
+            this.player.airJumpsLeft -= 1;
+            this.player.vel.y = Math.max(this.player.vel.y * 0.25, Quake.CONFIG.PLAYER.JUMP_FORCE * 0.96);
+            this.player.dashActiveTimer = Math.max(this.player.dashActiveTimer, 0.08);
+            if (this.audio && this.audio.playDash) this.audio.playDash();
+            else if (this.audio && this.audio.playJump) this.audio.playJump();
+            if (this.weapons) this.weapons.fovKick = Math.max(this.weapons.fovKick, 2.2);
+          }
         }
         if (e.code === 'KeyF' && !e.repeat && this.isPlaying && !this.paused) {
           this._toggleFlashlight();
@@ -2345,7 +2512,7 @@
               this.player.quadTimer > 0,
               targets,
               this.player.pos,
-              (t, dmg, pt) => this._onTargetHit(t, dmg, pt),
+              (t, dmg, pt, role) => this._onTargetHit(t, dmg, pt, role),
               (netShot) => { if (this.mode === 'turniej') this.network.broadcast({ type: 'shoot', ...netShot }); },
               (msg, col) => this._showPickupToast(msg, col)
             );
@@ -2376,7 +2543,7 @@
 
       document.addEventListener('pointerlockchange', () => {
         const locked = document.pointerLockElement === this.canvas;
-        if (!locked && this.isPlaying && !this.roundOver) {
+        if (!locked && this.isPlaying && !this.roundOver && !this.perkChoosing) {
           this.paused = true;
           this.mouseDown = false;
           document.getElementById('main-menu').classList.remove('hidden');
@@ -2493,10 +2660,14 @@
       this.player.deaths = 0;
       this._respawnPlayer();
 
+      this.perkChoosing = false;
+      if (this.progression) this.progression.resetRun();
+      this._syncPerkModsToSystems();
       if (this.bots) this.bots.clear();
       this.enemies.clear();
       this.enemies.spawnWave(1);
-      this._announce(`FALA 1 — ${Quake.CONFIG.MAPS[this.currentMapId].name.toUpperCase()}`);
+      const modeTag = (this.progression && this.progression.options.perksEnabled) ? ' [PERKI]' : ' [KLASYCZNY]';
+      this._announce(`FALA 1${modeTag} — ${Quake.CONFIG.MAPS[this.currentMapId].name.toUpperCase()}`);
       this._enterArena();
     }
 
@@ -2522,6 +2693,9 @@
       if (!ok) return;
 
       this.mode = 'turniej';
+      this.perkChoosing = false;
+      if (this.progression) this.progression.resetRun();
+      this._syncPerkModsToSystems();
       this.roundOver = false;
       this.player.score = 0;
       this.player.deaths = 0;
@@ -2553,6 +2727,9 @@
       const limitSel = document.getElementById('select-limit');
       this.skirmishLimit = (limitSel && parseInt(limitSel.value, 10)) || 15;
       this.mode = 'skirmish';
+      this.perkChoosing = false;
+      if (this.progression) this.progression.resetRun();
+      this._syncPerkModsToSystems();
       this.roundOver = false;
       this.player.score = 0;
       this.player.deaths = 0;
@@ -2599,7 +2776,7 @@
           if (d <= radius) {
             const push = e.pos.clone().sub(pos).normalize();
             this.enemies.damageEnemy(e, Math.round(135 * (1 - d / radius)), (killed) => {
-              this.player.score += killed.def.score;
+              this._onEnemyKilledHook(killed, 'car', true);
               this._pushFeed(`Eksplozja auta zniszczyła: ${killed.def.name} (+${killed.def.score} pkt)`);
             }, push);
           }
@@ -2649,7 +2826,11 @@
           this.player.score += 1;
           this._pushFeed(`Wyeliminowałeś bota: ${killedBot.nick} (+1 pkt)`);
           this._updateSkirmishScoreboard();
+          if (this.progression) {
+            this.progression.registerKill({ isBot: true, isAirborne: Boolean(killedBot.airVel) }, () => this._refreshSkinDropdown());
+          }
           if (this.player.score >= this.skirmishLimit) {
+            if (this.progression) this.progression.recordSkirmishWin(() => this._refreshSkinDropdown());
             this._showVictory(this.profile.nick, this.player.score);
           }
         },
@@ -2706,6 +2887,9 @@
       this.player.alive = true;
       this.player.quadTimer = 0;
       this.player.jumpPadTimer = 0;
+      const pMods = this._getPerkMods();
+      this.player.airJumpsLeft = pMods.extraAirJumps || 0;
+      this.player.dashCharges = 2 + (pMods.extraDashCharges || 0);
       this.weapons.resetAmmo();
       this._updateWeaponUI();
     }
@@ -2811,6 +2995,12 @@
         this.player.hp = 0;
         this.player.alive = false;
         this.player.deaths += 1;
+        if (this.progression) {
+          this.progression.onPlayerDeath();
+          if (this.mode === 'solo') {
+            this.progression.recordSoloProgress(this.currentMapId, this.enemies.wave, this.player.score, () => this._refreshSkinDropdown());
+          }
+        }
         this.player.respawnTimer = Quake.CONFIG.PLAYER.RESPAWN_DELAY;
         this._announce(bypassArmor ? 'SPADŁEŚ W OTCHŁAŃ KOSMOSU!' : 'ZOSTAŁEŚ WYELIMINOWANY!');
 
@@ -2850,7 +3040,7 @@
           if (d <= radius) {
             const push = e.pos.clone().sub(b.pos).normalize();
             this.enemies.damageEnemy(e, Math.round(95 * (1 - d / radius)), (killed) => {
-              this.player.score += killed.def.score;
+              this._onEnemyKilledHook(killed, 'barrel', true);
               this._pushFeed(`Wybuch beczki zniszczył: ${killed.def.name} (+${killed.def.score} pkt)`);
             }, push);
           }
@@ -2903,7 +3093,7 @@
       return list;
     }
 
-    _onTargetHit(target, damage, hitPt) {
+    _onTargetHit(target, damage, hitPt, weaponRole = 'hitscan') {
       this._triggerHitmarker();
       if (target.kind === 'barrel') {
         const b = this.map.barrels[target.index];
@@ -2917,10 +3107,7 @@
           this._spawnBloodDecal(target.basePos, 0.65 + Math.random() * 0.45);
         }
         this.enemies.damageEnemy(target, damage, (killed) => {
-          if (killed.basePos) {
-            this._spawnBloodDecal(killed.basePos, 1.45 + Math.random() * 0.45);
-          }
-          this.player.score += killed.def.score;
+          this._onEnemyKilledHook(killed, weaponRole, false);
           this._pushFeed(`Wyeliminowano: ${killed.def.name} (+${killed.def.score} pkt)`);
         }, knockDir);
       } else if (target.kind === 'bot' && this.bots) {
@@ -3026,7 +3213,8 @@
 
       const badge = document.getElementById('mode-badge');
       if (this.mode === 'solo') {
-        badge.textContent = `TRYB: SOLO (FALA ${this.enemies.wave})`;
+        const pTag = (this.progression && this.progression.options.perksEnabled) ? 'PERKI' : 'KLASYCZNY';
+        badge.textContent = `SOLO [${pTag}] — FALA ${this.enemies.wave}`;
       } else if (this.mode === 'skirmish') {
         badge.textContent = `SKIRMISH FFA (CEL: ${this.skirmishLimit} PKT)`;
       } else if (this.mode === 'turniej') {
@@ -3134,7 +3322,12 @@
       this._updateAtmosphere(dt, elapsed);
       this.particles.update(dt);
 
-      if (this.isPlaying && !this.paused && !this.roundOver) {
+      if (this.progression) {
+        this.progression.update(dt);
+        this.progression.updateActivePerksHUD(this.isPlaying && !this.paused && this.mode === 'solo');
+      }
+
+      if (this.isPlaying && !this.paused && !this.roundOver && !this.perkChoosing) {
         if (!this.player.alive) {
           this.player.respawnTimer -= dt;
           if (this.player.respawnTimer <= 0) {
@@ -3156,11 +3349,14 @@
               forward,
               this.player.quadTimer > 0,
               targets,
-              (t, dmg, pt) => this._onTargetHit(t, dmg, pt),
+              (t, dmg, pt, role) => this._onTargetHit(t, dmg, pt, role),
               (netShot) => {
                 if (this.mode === 'turniej') {
                   this.network.broadcast({ type: 'shoot', ...netShot });
                 }
+              },
+              (hitCombatant) => {
+                if (this.progression) this.progression.registerRailShot(hitCombatant, () => this._refreshSkinDropdown());
               }
             );
             if (fired) {
@@ -3180,7 +3376,7 @@
           targets,
           this.player.pos,
           this.player.vel,
-          (t, dmg, pt) => this._onTargetHit(t, dmg, pt),
+          (t, dmg, pt, role) => this._onTargetHit(t, dmg, pt, role),
           (selfDmg) => {
             if (selfDmg > 0) this._takeDamage(selfDmg, 'Własna rakieta', false);
           }
@@ -3193,8 +3389,51 @@
             this.player.pos,
             (dmg, src, srcPos) => this._takeDamage(dmg, src, false, false, srcPos),
             (nextWave) => {
-              this.enemies.spawnWave(nextWave);
-              this._announce(`FALA ${nextWave} NADCHODZI!`);
+              const clearedWave = Math.max(1, nextWave - 1);
+              if (this.progression) {
+                this.progression.recordWaveCleared(this.currentMapId, clearedWave, this.player.score, () => this._refreshSkinDropdown());
+              }
+              const modsBefore = this._getPerkMods();
+              if (modsBefore.waveArmorRefill > 0) {
+                const maxArm = Quake.CONFIG.PLAYER.MAX_ARMOR + (modsBefore.bonusMaxArmor || 0);
+                this.player.armor = Math.min(maxArm, this.player.armor + modsBefore.waveArmorRefill);
+              }
+
+              if (this.progression && this.progression.options.perksEnabled) {
+                this.perkChoosing = true;
+                this.mouseDown = false;
+                if (document.pointerLockElement === this.canvas) {
+                  document.exitPointerLock();
+                }
+                const opened = this.progression.openPerkPicker(clearedWave, (picked) => {
+                  this.perkChoosing = false;
+                  const newMods = this._syncPerkModsToSystems();
+                  if (picked) {
+                    if (picked.id === 'heavy_armor') {
+                      const maxArm = Quake.CONFIG.PLAYER.MAX_ARMOR + (newMods.bonusMaxArmor || 0);
+                      this.player.armor = Math.min(maxArm, this.player.armor + 50);
+                    } else if (picked.id === 'turbo_dash') {
+                      this.player.dashCharges = 2 + (newMods.extraDashCharges || 0);
+                    } else if (picked.id === 'double_jump') {
+                      this.player.airJumpsLeft = newMods.extraAirJumps || 1;
+                    }
+                    this._showPickupToast(`PERK: ${picked.name.toUpperCase()}!`, picked.accent);
+                  }
+                  this.enemies.spawnWave(nextWave);
+                  this._announce(`FALA ${nextWave} NADCHODZI!`);
+                  if (this.isPlaying && !this.paused) {
+                    this.canvas.requestPointerLock();
+                  }
+                });
+                if (!opened) {
+                  this.perkChoosing = false;
+                  this.enemies.spawnWave(nextWave);
+                  this._announce(`FALA ${nextWave} NADCHODZI!`);
+                }
+              } else {
+                this.enemies.spawnWave(nextWave);
+                this._announce(`FALA ${nextWave} NADCHODZI!`);
+              }
             },
             (killed, fellInVoid) => {
               this.player.score += killed.def.score;
@@ -3282,10 +3521,13 @@
         this.player.jumpPadTimer = Math.max(0, this.player.jumpPadTimer - dt);
       }
 
-      // Regeneracja ładunków Dasha [Q] (maks. 2 ładunki, co 2.5 s)
-      if (this.player.dashCharges < 2) {
+      // Regeneracja ładunków Dasha [Q] (bazowo 2 co 2.5 s; z perkiem Turbo Dash do 3 i szybciej!)
+      const pMods = this._getPerkMods();
+      const maxDash = 2 + (pMods.extraDashCharges || 0);
+      const dashCd = 2.5 * (pMods.dashRegenMult || 1.0);
+      if (this.player.dashCharges < maxDash) {
         this.player.dashRegen += dt;
-        if (this.player.dashRegen >= 2.5) {
+        if (this.player.dashRegen >= dashCd) {
           this.player.dashRegen = 0;
           this.player.dashCharges += 1;
         }
@@ -3352,6 +3594,7 @@
       this.player.grounded = this.physics.resolvePlayer(this.player.pos, this.player.vel, dt, {
         onJumpPad: (jp) => {
           this.audio.playJumpPad();
+          this.player.airJumpsLeft = this._getPerkMods().extraAirJumps || 0;
           if (jp && (jp.boostX || jp.boostZ)) {
             this.player.jumpPadTimer = 2.0;
           }
@@ -3377,8 +3620,9 @@
             flashRgba = 'rgba(56, 212, 106, 0.26)';
             this._showPickupToast(`+${p.value} ZDROWIA`, '#38d46a');
           } else if (p.type === 'armor') {
-            if (this.player.armor >= cfg.MAX_ARMOR) return false;
-            this.player.armor = Math.min(cfg.MAX_ARMOR, this.player.armor + p.value);
+            const maxArmCap = cfg.MAX_ARMOR + (this._getPerkMods().bonusMaxArmor || 0);
+            if (this.player.armor >= maxArmCap) return false;
+            this.player.armor = Math.min(maxArmCap, this.player.armor + p.value);
             flashRgba = 'rgba(56, 166, 255, 0.26)';
             this._showPickupToast(`+${p.value} PANCERZA`, '#38a6ff');
           } else if (p.type === 'ammo') {
@@ -3399,6 +3643,7 @@
 
       if (this.player.grounded) {
         this.player.jumpPadTimer = 0;
+        this.player.airJumpsLeft = this._getPerkMods().extraAirJumps || 0;
       }
 
       const eyePos = this.player.pos.clone().add(new THREE.Vector3(0, cfg.EYE_HEIGHT, 0));
@@ -3449,6 +3694,7 @@
       await window.Quake._threeReady;
       await loadOptionalModule('js/world/map-metro.js', () => Boolean(window.Quake.MapMetro));
       await loadOptionalModule('js/gameplay/bots.js', () => Boolean(window.Quake.BotManager));
+      await loadOptionalModule('js/gameplay/progression.js', () => Boolean(window.Quake.ProgressionManager));
       window.Quake.game = new Game();
     } catch (err) {
       console.error(err);
