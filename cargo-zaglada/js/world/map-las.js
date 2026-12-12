@@ -1720,7 +1720,8 @@
     // 6. GPU SHADER: 12 000 INTERAKTYWNYCH ŹDŹBEŁ TRAWY (1 DRAW CALL!) + PAPROCIE!
     // =========================================================
     _buildGpuGrassAndFerns() {
-      const COUNT = 12000;
+      const isMobileGpu = Boolean(window.matchMedia && window.matchMedia('(pointer: coarse)').matches);
+      const COUNT = isMobileGpu ? 4500 : 12000;
 
       // Zakrzywione 3-segmentowe źdźbło trawy (7 wierzchołków, zwężające się w ostry czubek!)
       const basePos = new Float32Array([

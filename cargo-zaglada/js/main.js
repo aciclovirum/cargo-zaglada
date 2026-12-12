@@ -547,7 +547,10 @@
       const savedDiff = localStorage.getItem('cargo_difficulty');
       this.difficulty = (savedDiff === 'easy' || savedDiff === 'nightmare') ? savedDiff : 'normal';
       const savedQual = localStorage.getItem('cargo_quality');
-      this._savedQuality = (savedQual === 'high' || savedQual === 'medium' || savedQual === 'retro') ? savedQual : 'high';
+      const isCoarseMobile = Boolean(('ontouchstart' in window) || (window.matchMedia && window.matchMedia('(pointer: coarse)').matches));
+      this._savedQuality = (savedQual === 'high' || savedQual === 'medium' || savedQual === 'retro')
+        ? savedQual
+        : (isCoarseMobile ? 'medium' : 'high');
       const savedSens = parseFloat(localStorage.getItem('cargo_sens'));
       this._savedSens = Number.isFinite(savedSens) ? THREE.MathUtils.clamp(savedSens, 0.2, 4.0) : 1.0;
 
@@ -644,6 +647,7 @@
       if (this.progression && this.weapons && this.weapons.applySkin) {
         this.weapons.applySkin(this.progression.options.selectedSkin || 'cnc');
       }
+      this.mobile = Quake.MobileControls ? new Quake.MobileControls(this) : null;
       this.skirmishLimit = 15;
       this.perkChoosing = false;
       this.thirdPerson = false;
@@ -1973,6 +1977,10 @@
       if (this.keys['KeyS'] || this.keys['ArrowDown']) dir.sub(forward);
       if (this.keys['KeyD'] || this.keys['ArrowRight']) dir.add(right);
       if (this.keys['KeyA'] || this.keys['ArrowLeft']) dir.sub(right);
+      if (this.mobile && this.mobile.isActive() && (Math.abs(this.mobile.state.moveX) > 0.1 || Math.abs(this.mobile.state.moveY) > 0.1)) {
+        dir.addScaledVector(forward, this.mobile.state.moveY);
+        dir.addScaledVector(right, this.mobile.state.moveX);
+      }
       if (dir.lengthSq() < 0.01) dir.copy(forward);
       dir.normalize();
 
@@ -2550,6 +2558,22 @@
                 <span>Wstępne wczytywanie efektów (bez lagów)</span>
                 <input type="checkbox" id="opt-preload" ${this.preloadEffects ? 'checked' : ''} />
               </label>
+              <label class="cz-toggle-row" title="Opcjonalnie: automatyczny strzał, gdy celownik najedzie na wroga, bota lub gracza">
+                <span>Auto-Fire (strzał przy namierzeniu wroga)</span>
+                <input type="checkbox" id="opt-autofire" ${(this.mobile && this.mobile.autoFire) ? 'checked' : ''} />
+              </label>
+              <div class="form-row" style="margin:2px 0 0;">
+                <label for="select-touch-mode" style="font-size:12px;">Sterowanie dotykowe (telefon / tablet):</label>
+                <select id="select-touch-mode">
+                  <option value="auto">Automatyczne (na ekranach dotykowych)</option>
+                  <option value="on">Włączone zawsze (także do testu)</option>
+                  <option value="off">Wyłączone (tylko mysz i klawiatura)</option>
+                </select>
+              </div>
+              <div class="form-row" style="margin:2px 0 0;">
+                <label for="input-touch-sens" style="font-size:12px;">Czułość dotyku: <span id="touch-sens-val">${this.mobile ? this.mobile.touchSensitivity.toFixed(1) : '1.2'}</span></label>
+                <input type="range" id="input-touch-sens" min="0.4" max="2.6" step="0.1" value="${this.mobile ? this.mobile.touchSensitivity.toFixed(1) : '1.2'}" />
+              </div>
               <div class="form-row" style="margin:2px 0 0;">
                 <label for="select-skin" style="font-size:12px;">Skórka broni (wszystkie tryby):</label>
                 <select id="select-skin"></select>
@@ -2579,6 +2603,28 @@
                 this.preloadEffects = Boolean(e.target.checked);
                 try { localStorage.setItem('cargo_preload_effects', String(this.preloadEffects)); } catch (err) {}
                 if (this.preloadEffects) this._warmupEffects(true);
+              });
+            }
+            const optAutoFire = document.getElementById('opt-autofire');
+            if (optAutoFire && this.mobile) {
+              optAutoFire.checked = this.mobile.autoFire;
+              optAutoFire.addEventListener('change', (e) => {
+                this.mobile.setAutoFire(Boolean(e.target.checked));
+              });
+            }
+            const selTouch = document.getElementById('select-touch-mode');
+            if (selTouch && this.mobile) {
+              selTouch.value = this.mobile.mode;
+              selTouch.addEventListener('change', (e) => {
+                this.mobile.setMode(e.target.value);
+              });
+            }
+            const inpTouchSens = document.getElementById('input-touch-sens');
+            if (inpTouchSens && this.mobile) {
+              inpTouchSens.addEventListener('input', (e) => {
+                this.mobile.setTouchSensitivity(e.target.value);
+                const lbl = document.getElementById('touch-sens-val');
+                if (lbl) lbl.textContent = parseFloat(e.target.value).toFixed(1);
               });
             }
             const btnWarmup = document.getElementById('btn-warmup');
@@ -3170,8 +3216,9 @@
       this.canvas.addEventListener('contextmenu', (e) => e.preventDefault());
 
       document.addEventListener('mousedown', (e) => {
-        // NIGDY nie blokuj kursora ani nie strzelaj, gdy otwarte jest okno końca gry, wybór perków lub kliknięto przycisk/overlay UI!
+        // NIGDY nie blokuj kursora ani nie strzelaj, gdy otwarte jest okno końca gry, wybór perków, tryb dotykowy lub kliknięto UI!
         if (!this.isPlaying || this.paused || this.roundOver || this.perkChoosing) return;
+        if (this.isTouchActive()) return;
         if (e.target !== this.canvas) return;
         if (e.button === 0) {
           this.mouseDown = true;
@@ -3220,6 +3267,7 @@
       });
 
       document.addEventListener('pointerlockchange', () => {
+        if (this.isTouchActive()) return;
         const locked = document.pointerLockElement === this.canvas;
         if (!locked && this.isPlaying && !this.roundOver && !this.perkChoosing) {
           this.paused = true;
@@ -3567,7 +3615,55 @@
       };
     }
 
+    isTouchActive() {
+      return Boolean(this.mobile && this.mobile.isActive());
+    }
+
+    openPauseMenu() {
+      if (!this.isPlaying || this.roundOver || this.perkChoosing) return;
+      this.paused = true;
+      this.mouseDown = false;
+      this.rightMouseDown = false;
+      if (this.mobile) this.mobile.resetInput();
+      if (this.weapons && this.weapons.setZoom) this.weapons.setZoom(false);
+      document.getElementById('main-menu').classList.remove('hidden');
+      document.getElementById('btn-resume').classList.remove('hidden');
+      if (this.mobile) this.mobile.updateVisibility();
+    }
+
+    triggerAirJump() {
+      if (this.player.alive && !this.player.grounded && this.player.airJumpsLeft > 0) {
+        this.player.airJumpsLeft -= 1;
+        this.player.vel.y = Math.max(this.player.vel.y * 0.25, Quake.CONFIG.PLAYER.JUMP_FORCE * 0.96);
+        this.player.dashActiveTimer = Math.max(this.player.dashActiveTimer, 0.08);
+        if (this.audio && this.audio.playDash) this.audio.playDash();
+        else if (this.audio && this.audio.playJump) this.audio.playJump();
+        if (this.weapons) this.weapons.fovKick = Math.max(this.weapons.fovKick, 2.2);
+      }
+    }
+
+    triggerAltFire() {
+      if (!this.player.alive) return;
+      const eyePos = this.player.pos.clone().add(new THREE.Vector3(0, this._getPlayerEyeHeight(), 0));
+      const forward = new THREE.Vector3(0, 0, -1).applyEuler(new THREE.Euler(this.player.pitch, this.player.yaw, 0, 'YXZ'));
+      const targets = this._collectTargets();
+      if (this.weapons && this.weapons.altFire) {
+        const didAlt = this.weapons.altFire(
+          eyePos,
+          forward,
+          this.player.quadTimer > 0,
+          targets,
+          this.player.pos,
+          (t, dmg, pt, role) => this._onTargetHit(t, dmg, pt, role),
+          (netShot) => { if (this.mode === 'turniej') this.network.broadcast({ type: 'shoot', ...netShot }); },
+          (msg, col) => this._showPickupToast(msg, col)
+        );
+        if (didAlt) this.crosshairSpread = Math.min(1.0, this.crosshairSpread + 0.55);
+      }
+    }
+
     _requestPointerLockSafe() {
+      if (this.isTouchActive()) return;
       if (!this.canvas || !this.canvas.requestPointerLock) return;
       try {
         const p = this.canvas.requestPointerLock();
@@ -4072,31 +4168,36 @@
             this.player.quadTimer = Math.max(0, this.player.quadTimer - dt);
           }
 
-          if (this.mouseDown) {
+          const manualFire = Boolean(this.mouseDown || (this.mobile && this.mobile.isActive() && this.mobile.state.firing));
+          const checkAuto = Boolean(this.mobile && this.mobile.autoFire);
+          if (manualFire || checkAuto) {
             const eyePos = this.player.pos.clone().add(new THREE.Vector3(0, this._getPlayerEyeHeight(), 0));
             const forward = new THREE.Vector3(0, 0, -1).applyEuler(new THREE.Euler(this.player.pitch, this.player.yaw, 0, 'YXZ'));
             const targets = this._collectTargets();
+            const wantsFire = manualFire || (checkAuto && this.mobile.shouldAutoFire(dt, eyePos, forward, targets));
 
-            const fired = this.weapons.fire(
-              eyePos,
-              forward,
-              this.player.quadTimer > 0,
-              targets,
-              (t, dmg, pt, role) => this._onTargetHit(t, dmg, pt, role),
-              (netShot) => {
-                if (this.mode === 'turniej') {
-                  this.network.broadcast({ type: 'shoot', ...netShot });
+            if (wantsFire) {
+              const fired = this.weapons.fire(
+                eyePos,
+                forward,
+                this.player.quadTimer > 0,
+                targets,
+                (t, dmg, pt, role) => this._onTargetHit(t, dmg, pt, role),
+                (netShot) => {
+                  if (this.mode === 'turniej') {
+                    this.network.broadcast({ type: 'shoot', ...netShot });
+                  }
+                },
+                (hitCombatant) => {
+                  if (this.progression) this.progression.registerRailShot(hitCombatant, () => this._refreshSkinDropdown());
                 }
-              },
-              (hitCombatant) => {
-                if (this.progression) this.progression.registerRailShot(hitCombatant, () => this._refreshSkinDropdown());
-              }
-            );
-            if (fired) {
-              const slotKick = (this.weapons.currentSlot === 2 || this.weapons.currentSlot === 3 || this.weapons.currentSlot === 4) ? 0.68 : 0.24;
-              this.crosshairSpread = Math.min(1.0, this.crosshairSpread + slotKick);
-              if (this.thirdPerson && this.localAvatarRig && Quake.PlayerModelFactory) {
-                Quake.PlayerModelFactory.triggerMuzzle(this.localAvatarRig);
+              );
+              if (fired) {
+                const slotKick = (this.weapons.currentSlot === 2 || this.weapons.currentSlot === 3 || this.weapons.currentSlot === 4) ? 0.68 : 0.24;
+                this.crosshairSpread = Math.min(1.0, this.crosshairSpread + slotKick);
+                if (this.thirdPerson && this.localAvatarRig && Quake.PlayerModelFactory) {
+                  Quake.PlayerModelFactory.triggerMuzzle(this.localAvatarRig);
+                }
               }
             }
           }
@@ -4219,6 +4320,7 @@
       this._drawCombatOverlay(dt);
       this._updateFlashlightBadge();
       this._updateMovementBadge();
+      if (this.mobile) this.mobile.update();
       this._updateLocalAvatar(dt, elapsed);
       if (this.audio) {
         if (this.audio.updateListener) this.audio.updateListener(this.camera, dt);
@@ -4251,6 +4353,12 @@
       if (this.keys['KeyS'] || this.keys['ArrowDown']) moveDir.sub(forward);
       if (this.keys['KeyD'] || this.keys['ArrowRight']) moveDir.add(right);
       if (this.keys['KeyA'] || this.keys['ArrowLeft']) moveDir.sub(right);
+
+      const mobState = (this.mobile && this.mobile.isActive()) ? this.mobile.state : null;
+      if (mobState && (Math.abs(mobState.moveX) > 0.01 || Math.abs(mobState.moveY) > 0.01)) {
+        moveDir.addScaledVector(forward, mobState.moveY);
+        moveDir.addScaledVector(right, mobState.moveX);
+      }
 
       if (this.player.jumpPadTimer > 0) {
         this.player.jumpPadTimer = Math.max(0, this.player.jumpPadTimer - dt);
@@ -4292,9 +4400,10 @@
       }
       this.player.crouchLerp = THREE.MathUtils.lerp(this.player.crouchLerp, this.player.crouching ? 1.0 : 0.0, Math.min(1, dt * 13));
 
+      const wantsSprint = Boolean(this.keys['ShiftLeft'] || (mobState && mobState.autoSprint));
       const speed = this.player.crouching
         ? (cfg.MOVE_SPEED * 0.56)
-        : (this.keys['ShiftLeft'] ? cfg.SPRINT_SPEED : cfg.MOVE_SPEED);
+        : (wantsSprint ? cfg.SPRINT_SPEED : cfg.MOVE_SPEED);
       const curHorizSpd = Math.hypot(this.player.vel.x, this.player.vel.z);
 
       if (this.player.dashActiveTimer <= 0) {
@@ -4324,7 +4433,7 @@
         }
       }
 
-      if (this.keys['Space'] && this.player.grounded) {
+      if ((this.keys['Space'] || (mobState && mobState.jumping)) && this.player.grounded) {
         if (this.player.crouchToggle && this._canStandUp()) {
           this.player.crouchToggle = false;
           this.player.crouching = false;
@@ -4473,6 +4582,7 @@
       await loadOptionalModule('js/world/map-las.js', () => Boolean(window.Quake.MapLas));
       await loadOptionalModule('js/gameplay/bots.js', () => Boolean(window.Quake.BotManager));
       await loadOptionalModule('js/gameplay/progression.js', () => Boolean(window.Quake.ProgressionManager));
+      await loadOptionalModule('js/input/mobile-controls.js', () => Boolean(window.Quake.MobileControls));
       window.Quake.game = new Game();
     } catch (err) {
       console.error(err);
