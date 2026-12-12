@@ -56,7 +56,7 @@
         new THREE.Vector3( 42.0, 0.1,  30.0), // Przy Ambonie Leśniczego SE
         new THREE.Vector3( 48.0, 7.65, 36.0), // Szczyt Ambony Leśniczego (+7.5 m)
         new THREE.Vector3( 16.0, 0.1, -34.0), // Polana północna przed jeziorkiem
-        new THREE.Vector3(-24.0, 0.1, -36.0), // Kamienny Krąg (Ruiny NW)
+        new THREE.Vector3(-24.0, 0.40, -36.0), // Kamienny Krąg (Ruiny NW)
         new THREE.Vector3(-48.0, 0.1, -18.0), // Głęboki bór zachodni
         new THREE.Vector3(-44.0, 0.1,  34.0), // Głęboki bór południowo-zachodni
         new THREE.Vector3(  6.0, 0.1,  48.0), // Południowa polana brzóz
@@ -215,25 +215,204 @@
       });
     }
 
-    _createBirchBarkTexture() {
-      return this._cachedTex('birch_bark', () => {
-        const c = document.createElement('canvas'); c.width = 256; c.height = 256;
-        const ctx = c.getContext('2d');
-        ctx.fillStyle = '#e5e2d9'; ctx.fillRect(0, 0, 256, 256);
-        for (let i = 0; i < 65; i++) {
-          const x = this._hash(i, 1, 31) * 240;
-          const y = this._hash(i, 2, 31) * 250;
-          const w = 14 + this._hash(i, 3, 31) * 38;
-          const h = 2 + this._hash(i, 4, 31) * 5;
-          ctx.fillStyle = i % 3 === 0 ? '#242220' : '#4a4640';
-          ctx.fillRect(x, y, w, h);
+    // Naturalna, pionowo spękana łuskowata kora sosnowo-świerkowa (512x512 PBR: kolor + wypukłość)
+    _createPineBarkTextures() {
+      return this._cachedTex('pine_bark_pbr', () => {
+        const size = 512;
+        const cA = document.createElement('canvas'); cA.width = size; cA.height = size;
+        const cB = document.createElement('canvas'); cB.width = size; cB.height = size;
+        const ctxA = cA.getContext('2d'); const ctxB = cB.getContext('2d');
+
+        ctxA.fillStyle = '#3a2518'; ctxA.fillRect(0, 0, size, size);
+        ctxB.fillStyle = '#525252'; ctxB.fillRect(0, 0, size, size);
+
+        // Pionowe łuski i tarczki kory (naturalne odcienie brązu, rdzy i szarości)
+        for (let i = 0; i < 420; i++) {
+          const x = this._hash(i, 1, 61) * size;
+          const y = this._hash(i, 2, 61) * size;
+          const w = 10 + this._hash(i, 3, 61) * 26;
+          const h = 28 + this._hash(i, 4, 61) * 74;
+          const rShift = Math.round(58 + this._hash(i, 5, 61) * 44);
+          const gShift = Math.round(35 + this._hash(i, 6, 61) * 28);
+          const bShift = Math.round(22 + this._hash(i, 7, 61) * 18);
+          for (const ox of [-size, 0, size]) for (const oy of [-size, 0, size]) {
+            if (x + ox + w < 0 || x + ox > size || y + oy + h < 0 || y + oy > size) continue;
+            ctxA.fillStyle = `rgb(${rShift},${gShift},${bShift})`;
+            ctxA.beginPath();
+            if (ctxA.roundRect) {
+              ctxA.roundRect(x + ox, y + oy, w, h, 4);
+              ctxA.fill();
+              ctxA.strokeStyle = 'rgba(18, 10, 6, 0.72)';
+              ctxA.lineWidth = 2.0;
+              ctxA.stroke();
+            } else {
+              ctxA.fillRect(x + ox, y + oy, w, h);
+              ctxA.strokeStyle = 'rgba(18, 10, 6, 0.72)';
+              ctxA.lineWidth = 2.0;
+              ctxA.strokeRect(x + ox, y + oy, w, h);
+            }
+
+            const bv = Math.round(135 + this._hash(i, 8, 61) * 95);
+            ctxB.fillStyle = `rgb(${bv},${bv},${bv})`;
+            ctxB.fillRect(x + ox + 1, y + oy + 1, Math.max(2, w - 2), Math.max(4, h - 2));
+            ctxB.strokeStyle = '#181818';
+            ctxB.lineWidth = 2.4;
+            ctxB.strokeRect(x + ox, y + oy, w, h);
+          }
         }
-        // Ciemniejsza spękana nasada pnia
-        ctx.fillStyle = 'rgba(42, 36, 30, 0.65)';
-        ctx.fillRect(0, 210, 256, 46);
-        const tex = new THREE.CanvasTexture(c);
-        tex.wrapS = THREE.RepeatWrapping; tex.wrapT = THREE.RepeatWrapping;
-        tex.needsUpdate = true; return tex;
+        // Głębokie pionowe bruzdy biegnące wzdłuż pnia
+        for (let f = 0; f < 36; f++) {
+          const fx = (f / 36) * size + (this._hash(f, 1, 67) - 0.5) * 10;
+          ctxA.strokeStyle = 'rgba(18, 10, 6, 0.80)'; ctxA.lineWidth = 2.5 + this._hash(f, 2, 67) * 3.5;
+          ctxB.strokeStyle = '#101010'; ctxB.lineWidth = 4.0;
+          ctxA.beginPath(); ctxB.beginPath();
+          for (let y = 0; y <= size; y += 16) {
+            const wx = fx + Math.sin(y * 0.035 + f) * 5.0;
+            if (y === 0) { ctxA.moveTo(wx, y); ctxB.moveTo(wx, y); }
+            else { ctxA.lineTo(wx, y); ctxB.lineTo(wx, y); }
+          }
+          ctxA.stroke(); ctxB.stroke();
+        }
+        // Delikatny mech i porosty u nasady pnia
+        for (let m = 0; m < 45; m++) {
+          const mx = this._hash(m, 1, 73) * size;
+          const my = 365 + this._hash(m, 2, 73) * 145;
+          const mr = 8 + this._hash(m, 3, 73) * 20;
+          const g = ctxA.createRadialGradient(mx, my, 1, mx, my, mr);
+          g.addColorStop(0, 'rgba(64, 92, 40, 0.52)');
+          g.addColorStop(1, 'rgba(0,0,0,0)');
+          ctxA.fillStyle = g;
+          ctxA.beginPath(); ctxA.arc(mx, my, mr, 0, Math.PI * 2); ctxA.fill();
+        }
+        const map = new THREE.CanvasTexture(cA);
+        const bump = new THREE.CanvasTexture(cB);
+        [map, bump].forEach((t) => {
+          t.wrapS = THREE.RepeatWrapping; t.wrapT = THREE.RepeatWrapping;
+          t.repeat.set(1, 2); t.anisotropy = 4; t.needsUpdate = true;
+        });
+        return { map, bump };
+      });
+    }
+
+    // Głęboko pobrużdżona, szorstka kora starego dębu z mchem w szczelinach (512x512 PBR)
+    _createOakBarkTextures() {
+      return this._cachedTex('oak_bark_pbr', () => {
+        const size = 512;
+        const cA = document.createElement('canvas'); cA.width = size; cA.height = size;
+        const cB = document.createElement('canvas'); cB.width = size; cB.height = size;
+        const ctxA = cA.getContext('2d'); const ctxB = cB.getContext('2d');
+
+        ctxA.fillStyle = '#383028'; ctxA.fillRect(0, 0, size, size);
+        ctxB.fillStyle = '#707070'; ctxB.fillRect(0, 0, size, size);
+
+        // Pionowe grube grzbiety kory dębowej
+        for (let i = 0; i < 120; i++) {
+          const bx = this._hash(i, 1, 79) * size;
+          const bw = 6 + this._hash(i, 2, 79) * 15;
+          const v = Math.round(58 + this._hash(i, 3, 79) * 34);
+          ctxA.strokeStyle = `rgb(${v + 8}, ${v + 2}, ${v - 8})`;
+          ctxA.lineWidth = bw;
+          ctxB.strokeStyle = `rgb(${155 + (i % 75)}, ${155 + (i % 75)}, ${155 + (i % 75)})`;
+          ctxB.lineWidth = bw;
+          ctxA.beginPath(); ctxB.beginPath();
+          for (let y = 0; y <= size; y += 24) {
+            const wx = bx + Math.sin(y * 0.025 + i * 1.3) * 8;
+            if (y === 0) { ctxA.moveTo(wx, y); ctxB.moveTo(wx, y); }
+            else { ctxA.lineTo(wx, y); ctxB.lineTo(wx, y); }
+          }
+          ctxA.stroke(); ctxB.stroke();
+        }
+        // Ciemne poszarpane szczeliny pionowe
+        for (let c = 0; c < 64; c++) {
+          const cx = this._hash(c, 4, 83) * size;
+          ctxA.strokeStyle = 'rgba(18, 14, 10, 0.88)';
+          ctxA.lineWidth = 2 + this._hash(c, 5, 83) * 3.5;
+          ctxB.strokeStyle = '#121212'; ctxB.lineWidth = 4.2;
+          ctxA.beginPath(); ctxB.beginPath();
+          for (let y = 0; y <= size; y += 16) {
+            const wx = cx + Math.sin(y * 0.04 + c) * 7;
+            if (y === 0) { ctxA.moveTo(wx, y); ctxB.moveTo(wx, y); }
+            else { ctxA.lineTo(wx, y); ctxB.lineTo(wx, y); }
+          }
+          ctxA.stroke(); ctxB.stroke();
+        }
+        // Pasy leśnego mchu po północnej stronie pnia
+        for (let m = 0; m < 65; m++) {
+          const mx = this._hash(m, 6, 89) * size;
+          const my = 240 + this._hash(m, 7, 89) * 270;
+          const mr = 9 + this._hash(m, 8, 89) * 24;
+          const g = ctxA.createRadialGradient(mx, my, 2, mx, my, mr);
+          g.addColorStop(0, 'rgba(56, 88, 34, 0.56)');
+          g.addColorStop(1, 'rgba(0,0,0,0)');
+          ctxA.fillStyle = g;
+          ctxA.beginPath(); ctxA.arc(mx, my, mr, 0, Math.PI * 2); ctxA.fill();
+        }
+        const map = new THREE.CanvasTexture(cA);
+        const bump = new THREE.CanvasTexture(cB);
+        [map, bump].forEach((t) => {
+          t.wrapS = THREE.RepeatWrapping; t.wrapT = THREE.RepeatWrapping;
+          t.repeat.set(1, 2); t.anisotropy = 4; t.needsUpdate = true;
+        });
+        return { map, bump };
+      });
+    }
+
+    // Realistyczna kora brzozowa (papierowe warstwy, cienkie przetchlinki, ciemna spękana nasada + bump)
+    _createBirchBarkTextures() {
+      return this._cachedTex('birch_bark_pbr', () => {
+        const size = 512;
+        const cA = document.createElement('canvas'); cA.width = size; cA.height = size;
+        const cB = document.createElement('canvas'); cB.width = size; cB.height = size;
+        const ctxA = cA.getContext('2d'); const ctxB = cB.getContext('2d');
+
+        // Kremowo-biała baza kory z delikatnym pionowym cieniowaniem papierowych warstw
+        ctxA.fillStyle = '#ddd8cc'; ctxA.fillRect(0, 0, size, size);
+        ctxB.fillStyle = '#909090'; ctxB.fillRect(0, 0, size, size);
+
+        for (let y = 0; y < size; y += 6) {
+          const tone = Math.round(205 + this._hash(y, 1, 31) * 32);
+          ctxA.fillStyle = `rgba(${tone}, ${tone - 5}, ${tone - 14}, 0.45)`;
+          ctxA.fillRect(0, y, size, 4);
+        }
+        // Delikatne ciepłe przebłyski łuszczącej się kory pod spodem
+        for (let p = 0; p < 28; p++) {
+          const px = this._hash(p, 2, 31) * size;
+          const py = this._hash(p, 3, 31) * 390;
+          ctxA.fillStyle = 'rgba(176, 134, 96, 0.34)';
+          ctxA.fillRect(px, py, 24 + this._hash(p, 4, 31) * 54, 4 + this._hash(p, 5, 31) * 9);
+        }
+        // Drobne, naturalne poziome przetchlinki i ciemne sęki brzozy
+        for (let i = 0; i < 240; i++) {
+          const x = this._hash(i, 6, 31) * size;
+          const y = this._hash(i, 7, 31) * 415;
+          const w = 8 + this._hash(i, 8, 31) * 36;
+          const h = 1.2 + this._hash(i, 9, 31) * 3.0;
+          ctxA.fillStyle = i % 5 === 0 ? '#24201c' : (i % 2 === 0 ? '#4d463e' : '#736a5e');
+          ctxA.beginPath();
+          ctxA.ellipse(x, y, w * 0.5, h * 0.65, (this._hash(i, 10, 31) - 0.5) * 0.08, 0, Math.PI * 2);
+          ctxA.fill();
+          ctxB.fillStyle = '#383838';
+          ctxB.fillRect(x - w * 0.45, y - h * 0.5, w * 0.9, h);
+        }
+        // Ciemne, głębokie spękania u nasady pnia (dolne 22% pnia!)
+        const baseGrad = ctxA.createLinearGradient(0, 380, 0, size);
+        baseGrad.addColorStop(0.0, 'rgba(42, 36, 30, 0.0)');
+        baseGrad.addColorStop(0.45, 'rgba(38, 33, 28, 0.72)');
+        baseGrad.addColorStop(1.0, 'rgba(26, 22, 18, 0.96)');
+        ctxA.fillStyle = baseGrad;
+        ctxA.fillRect(0, 380, size, size - 380);
+        for (let f = 0; f < 44; f++) {
+          const fx = (f / 44) * size;
+          ctxB.strokeStyle = '#141414'; ctxB.lineWidth = 4;
+          ctxB.beginPath(); ctxB.moveTo(fx, 395); ctxB.lineTo(fx + (this._hash(f, 1, 37) - 0.5) * 14, size); ctxB.stroke();
+        }
+        const map = new THREE.CanvasTexture(cA);
+        const bump = new THREE.CanvasTexture(cB);
+        [map, bump].forEach((t) => {
+          t.wrapS = THREE.RepeatWrapping; t.wrapT = THREE.RepeatWrapping;
+          t.anisotropy = 4; t.needsUpdate = true;
+        });
+        return { map, bump };
       });
     }
 
@@ -313,7 +492,9 @@
       const floorPbr = this._createForestFloorTextures();
       const logPbr = this._createWoodLogTextures('#754a28', '#3c2310');
       const plankPbr = this._createWoodLogTextures('#8d6038', '#4f331b');
-      const barkPbr = this._createWoodLogTextures('#493221', '#26180f');
+      const pineBarkPbr = this._createPineBarkTextures();
+      const oakBarkPbr = this._createOakBarkTextures();
+      const birchBarkPbr = this._createBirchBarkTextures();
 
       this.matForestFloor = new THREE.MeshStandardMaterial({
         map: floorPbr.map, bumpMap: floorPbr.bump, bumpScale: 0.14, roughness: 0.92, metalness: 0.04
@@ -321,17 +502,28 @@
       this.matRiverBed = new THREE.MeshStandardMaterial({
         color: 0x3b483f, map: this._createMossyStoneTexture(), roughness: 0.85, metalness: 0.08
       });
+      // Drewno chatki (zachowana oryginalna tekstura + przyciemnione materiały wnętrza pod klimatyczny blask kominka!)
       this.matLog = new THREE.MeshStandardMaterial({
         map: logPbr.map, bumpMap: logPbr.bump, bumpScale: 0.10, roughness: 0.84, metalness: 0.05
       });
       this.matPlank = new THREE.MeshStandardMaterial({
         map: plankPbr.map, bumpMap: plankPbr.bump, bumpScale: 0.07, roughness: 0.80, metalness: 0.06
       });
+      this.matCabinFloorDark = new THREE.MeshStandardMaterial({
+        color: 0x5c4637, map: plankPbr.map, bumpMap: plankPbr.bump, bumpScale: 0.08, roughness: 0.90, metalness: 0.04
+      });
+      this.matCabinCeilingDark = new THREE.MeshStandardMaterial({
+        color: 0x423125, map: logPbr.map, bumpMap: logPbr.bump, bumpScale: 0.09, roughness: 0.92, metalness: 0.03
+      });
+      // Naturalne pionowo spękane kory żywych drzew (sosna/świerk, dąb, brzoza)
       this.matBark = new THREE.MeshStandardMaterial({
-        map: barkPbr.map, bumpMap: barkPbr.bump, bumpScale: 0.12, roughness: 0.92, metalness: 0.03
+        map: pineBarkPbr.map, bumpMap: pineBarkPbr.bump, bumpScale: 0.16, roughness: 0.94, metalness: 0.02
+      });
+      this.matOakBark = new THREE.MeshStandardMaterial({
+        map: oakBarkPbr.map, bumpMap: oakBarkPbr.bump, bumpScale: 0.18, roughness: 0.95, metalness: 0.02
       });
       this.matBirch = new THREE.MeshStandardMaterial({
-        map: this._createBirchBarkTexture(), roughness: 0.82, metalness: 0.04
+        map: birchBarkPbr.map, bumpMap: birchBarkPbr.bump, bumpScale: 0.10, roughness: 0.84, metalness: 0.03
       });
       this.matShingle = new THREE.MeshStandardMaterial({
         map: this._createShingleRoofTexture(), roughness: 0.88, metalness: 0.05
@@ -369,6 +561,7 @@
       const waterCutouts = [
         [ 16.0, 28.0, -52.0,  78.0], // Koryto meandrującej rzeki
         [  8.0, 36.0, -56.0, -34.0], // Leśne jeziorko / laguna pod wodospadem!
+        [ 17.0, 27.0, -69.0, -55.0], // Podłoga sekretnej groty za wodospadem (Quad Damage + świecące grzyby!)
         [ 10.0, 34.0,  22.0,  38.0]  // Rozlewisko południowe
       ];
       for (const h of waterCutouts) landRects = this._subtractRect(landRects, h);
@@ -423,10 +616,10 @@
       // =========================================================
       // 8. SKOCZNIE LEŚNE (6 SZT., 100% ZWERYFIKOWANE 3D — ZERO UDERZEŃ W DACHY I DRZEWA!)
       // =========================================================
-      // 1) Pomarańczowa (Przed werandą chatki E -> kalenica DACHU CHATKI Y = 8.4!)
-      this._addJumpPad( 12.0, 0.08,  -5.0, 24.8, -12.8,  0.0, '#ffaa28', '#ffe488');
+      // 1) Pomarańczowa (Przed werandą chatki E -> kalenica podniesionego DACHU CHATKI Y = 9.75!)
+      this._addJumpPad( 13.0, 0.08,  -5.0, 28.8,  -7.5,  0.0, '#ffaa28', '#ffe488');
       // 2) Niebieska (Za chatką W -> kalenica DACHU CHATKI od zachodu!)
-      this._addJumpPad(-24.5, 0.08,  -5.0, 24.8,  10.5,  0.0, '#38d4ff', '#99ecff');
+      this._addJumpPad(-25.2, 0.08,  -5.0, 28.8,   6.2,  0.0, '#38d4ff', '#99ecff');
       // 3) Niebieska (Wschodni brzeg rzeki -> platforma AMBONY LEŚNICZEGO +7.5 m!)
       this._addJumpPad( 36.0, 0.08,  36.0, 20.6,  10.8,  0.0, '#38d4ff', '#99ecff');
       // 4) Niebieska (Podnóże klifu NE -> SZCZYT SKALNEGO KLIFU +8.5 m!)
@@ -436,15 +629,15 @@
       // 6) Pomarańczowa (NA SOLIDNYM SZCZYCIE KLIFU Z=-57.5, Y=8.5 -> daleki lot nad jeziorkiem na polanę!)
       this._addJumpPad( 22.0, 8.58, -57.5, 14.5,  -7.5, 19.5, '#ffaa28', '#ffe488');
 
-      // Beczki TNT (12 szt. strategicznie przy chatce, moście, ruinach i obozowisku)
+      // Beczki TNT (12 szt. — wszystkie na czystym terenie, zero w drzewach, głazach ani w kłodzie!)
       const barrelCoords = [
         [ 10.0, 0.0,   4.0], [-20.0, 0.0,   8.0], [-14.0, 0.0,  22.0], [ 34.0, 0.0,   6.0],
-        [ 36.0, 0.0, -20.0], [  8.0, 0.0, -32.0], [-20.0, 0.0, -32.0], [ 42.0, 0.0,  26.0],
-        [ -4.0, 0.65, -9.0], [ 22.0, 0.0,  46.0], [ 14.0, 8.5, -58.0], [ 38.0, 0.0, -42.0]
+        [ 34.0, 0.0, -22.0], [  8.0, 0.0, -32.0], [-20.0, 0.0, -32.0], [ 42.0, 0.0,  26.0],
+        [ -4.0, 0.65, -9.0], [ 13.0, 0.0,  46.0], [ 18.0, 8.5, -58.5], [ 38.0, 0.0, -42.0]
       ];
       barrelCoords.forEach(([bx, by, bz]) => this._addBarrel(bx, by, bz));
 
-      // Bonusy 3D (22 szt.)
+      // Bonusy 3D (20 szt. — wszystkie na czystych podłogach, z sekretnym Quad Damage w grocie!)
       this._addPickup('quad',   15, new THREE.Vector3( 22.0, -0.10, -64.5)); // SEKRETNA GROTA ZA WODOSPADEM!
       this._addPickup('armor',  50, new THREE.Vector3( 26.0,  9.35, -58.0)); // Szczyt skalnego klifu nad wodospadem
       this._addPickup('ammo',   30, new THREE.Vector3( 48.0,  8.35,  36.0)); // Szczyt Ambony Leśniczego
@@ -457,14 +650,14 @@
       this._addPickup('armor',  25, new THREE.Vector3( 22.0,  1.55,   2.0)); // Środek drewnianego mostu
       this._addPickup('ammo',   30, new THREE.Vector3(-28.0,  0.85, -38.0)); // Kamienny Krąg (Ruiny NW)
       this._addPickup('health', 25, new THREE.Vector3( 42.0,  0.85, -24.0)); // Polana wschodnia
-      this._addPickup('armor',  25, new THREE.Vector3( 44.0,  0.85,  18.0)); // Bór wschodni
+      this._addPickup('armor',  25, new THREE.Vector3( 39.0,  0.85,  18.0)); // Bór wschodni (poza skałą!)
       this._addPickup('ammo',   25, new THREE.Vector3( 12.0,  0.85, -30.0)); // Brzeg jeziorka N
       this._addPickup('health', 25, new THREE.Vector3( 22.0, -0.10,  28.0)); // W płytkiej wodzie rozlewiska S
       this._addPickup('ammo',   30, new THREE.Vector3(-38.0,  0.85,  -8.0)); // Głęboki bór zachodni
       this._addPickup('health', 25, new THREE.Vector3(-34.0,  0.85,  32.0)); // Bór SW
       this._addPickup('armor',  25, new THREE.Vector3(  4.0,  0.85,  46.0)); // Polana brzóz S
       this._addPickup('ammo',   25, new THREE.Vector3( 52.0,  0.85, -44.0)); // Podnóże klifu NE
-      this._addPickup('health', 25, new THREE.Vector3( -8.0,  8.65,  -5.0)); // Kalenica dachu chatki!
+      this._addPickup('health', 25, new THREE.Vector3( -8.0, 10.60,  -5.0)); // Kalenica podniesionego dachu chatki!
     }
 
     // =========================================================
@@ -760,9 +953,9 @@
       const cx = (x0 + x1) / 2, cz = (z0 + z1) / 2; // (-8, -5)
       const flY = 0.65;
 
-      // 1) Kamienna podmurówka + drewniana podłoga parteru + zadaszona weranda od wschodu (X = 2.0..6.4)!
+      // 1) Kamienna podmurówka + przyciemniona drewniana podłoga parteru (pod klimatyczny blask kominka!) + weranda
       this._addBox(cx, flY / 2, cz, 20.4, flY, 18.4, this.matMasonry, 3.0);
-      this._addVisualBox(cx, flY + 0.02, cz, 19.6, 0.04, 17.6, this.matPlank, 3.0);
+      this._addVisualBox(cx, flY + 0.02, cz, 19.6, 0.04, 17.6, this.matCabinFloorDark, 3.0);
       // Weranda (X = 2.0..6.4, Z = -13.5..+3.5)
       this._addBox(4.2, flY / 2, cz, 4.4, flY, 17.2, this.matPlank, 3.0);
       // Drewniane schodki-rampa wejściowa na werandę (od wschodu) i tylne zejście (od zachodu)
@@ -861,10 +1054,18 @@
       addCabinWindowX(z1, -6.2, -0.8, flY, wallTop);
       addLogWallX(z1, -0.8,  x1, flY, wallTop, true);
 
+      // 2B) PODNIESIONE ŚCIANY KOLANKOWE PIĘTRA (Y = 4.65 .. 6.65 m) — WYGODNE PONAD 2,6 m PRZEŚWITU NA CAŁYM PODDASZU I SCHODACH!
+      const atticWallTop = 6.65;
+      addLogWallX(z0, x0, x1, wallTop, atticWallTop, true);
+      addLogWallX(z1, x0, x1, wallTop, atticWallTop, true);
+      addLogWallZ(x0, z0, z1, wallTop, atticWallTop, true);
+      // Wschodnia ściana piętra z otwartym wyjściem na balkonik (Z = -7.2 .. -2.8 wolne!)
+      addLogWallZ(x1, z0, -7.2, wallTop, atticWallTop, true);
+      addLogWallZ(x1, -2.8, z1, wallTop, atticWallTop, true);
+
       // 3) PODDASZE / ANTRESOLA (Y = 4.45 m) + SCHODY + BALKONIK NAD WERANDĄ!
-      // Północna część antresoli + galeria na wschód (otwór nad południowo-zachodnią częścią parteru daje piękną przestrzeń!)
-      this._addBox(-8.0, 4.30, -9.5, 19.6, 0.30, 8.6, this.matPlank, 3.0); // Główny pokład poddasza (Z = -13.8..-5.2)
-      this._addBox(-0.6, 4.30, -1.5,  4.8, 0.30, 7.6, this.matPlank, 3.0); // Łącznik do schodów
+      this._addBox(-8.0, 4.30, -9.5, 19.6, 0.30, 8.6, this.matCabinFloorDark, 3.0); // Główny pokład poddasza (Z = -13.8..-5.2)
+      this._addBox(-0.6, 4.30, -1.5,  4.8, 0.30, 7.6, this.matCabinFloorDark, 3.0); // Łącznik do schodów
       // Balkonik poddasza wystający nad werandę (X = 2.0..4.6, Z = -8.0..-2.0, Y = 4.45)!
       this._addBox(3.3, 4.30, -5.0, 2.6, 0.30, 6.2, this.matPlank, 2.5);
       this._addBox(4.5, 4.92, -5.0, 0.18, 0.92, 6.0, this.matLog, 2.0);
@@ -872,77 +1073,78 @@
       this._addBox(3.3, 4.92, -2.0, 2.5, 0.92, 0.18, this.matLog, 2.0);
 
       // Drewniana balustrada wewnętrzna antresoli
-      this._addBox(-11.0, 4.92, -5.3, 13.4, 0.90, 0.18, this.matLog, 2.0);
-      // Drewniane schody-rampa z parteru (Y=0.65) na poddasze (Y=4.45)!
-      this._addRampX(-7.8, flY, 4.45, 1.4, 10.2, 2.8, 1, this.matPlank, true);
+      this._addBox(-11.0, 4.92, -5.3, 13.4, 0.90, 0.18, this.matCabinCeilingDark, 2.0);
+      // Drewniane schody-rampa z parteru (Y=0.65) na poddasze (Y=4.45) — duży luz nad głową (+1,15..1,57 m pod dachem!)
+      this._addRampX(-7.8, flY, 4.45, 1.4, 10.2, 2.8, 1, this.matCabinFloorDark, true);
 
-      // 4) DWUSPADOWY DACH Z GONTU DREWNIANEGO + KROKWIE + KALENICA + SZCZYTY!
-      // Dach spada na Północ i Południe od kalenicy przy Z = -5.0, Y = 8.45 m (kąt ~20° — można po nim biegać!)
-      this._addRampZ(-6.2, 4.55, 8.45, -10.4, 26.8, 10.8,  1, this.matShingle, true); // Połać północna
-      this._addRampZ(-6.2, 4.55, 8.45,   0.4, 26.8, 10.8, -1, this.matShingle, true); // Połać południowa
-      // Płaska deska kalenicowa na szczycie dachu (X = -19..+6.5, Z = -5, Y = 8.38)
-      this._addBox(-6.2, 8.32, -5.0, 26.8, 0.28, 1.4, this.matLog, 3.0);
+      // 4) PODNIESIONY DWUSPADOWY DACH Z GONTU (Y = 6.55 -> 9.75 m) + CIEMNE BELKI WEWNĄTRZ + SZCZYTY!
+      this._addRampZ(-6.2, 6.55, 9.75, -10.3, 26.8, 10.6,  1, this.matShingle, true); // Połać północna
+      this._addRampZ(-6.2, 6.55, 9.75,   0.3, 26.8, 10.6, -1, this.matShingle, true); // Połać południowa
+      // Płaska deska kalenicowa na szczycie dachu (X = -19..+6.5, Z = -5, Y = 9.65)
+      this._addBox(-6.2, 9.65, -5.0, 26.8, 0.28, 1.4, this.matLog, 3.0);
+      // Ciemne belki stropowe (jętki) pod sufitem poddasza dodające głębi i przyciemnienia
+      for (const bx of [-14.0, -8.0, -2.0]) {
+        this._addVisualBox(bx, 7.85, -5.0, 0.34, 0.34, 11.4, this.matCabinCeilingDark, 2.5);
+      }
 
-      // Szczyty (trójkątne ściany pod dachem na X = -18 i X = +2 z oknem/drzwiami na balkonik!)
-      addLogWallZ(x0, -10.5,  0.5, 4.65, 6.8, false);
-      addLogWallZ(x0,  -7.5, -2.5, 6.80, 8.1, false);
-      addLogWallZ(x1, -10.5, -7.2, 4.65, 6.9, false);
-      addLogWallZ(x1,  -2.8,  0.5, 4.65, 6.9, false);
-      addLogWallZ(x1,  -7.2, -2.8, 7.10, 8.1, false); // Otwarte wyjście z poddasza na balkonik!
+      // Szczyty (trójkątne ściany pod kalenicą na X = -18 i X = +2; wyjście na balkonik Y=4.45..7.45 całkowicie otwarte!)
+      addLogWallZ(x0, -10.8,  0.8, atticWallTop, 8.2, false);
+      addLogWallZ(x0,  -7.5, -2.5, 8.20, 9.5, false);
+      addLogWallZ(x1, -10.8, -7.2, atticWallTop, 8.2, false);
+      addLogWallZ(x1,  -2.8,  0.8, atticWallTop, 8.2, false);
+      addLogWallZ(x1,  -7.2, -2.8, 7.45, 9.5, false);
 
-      // Słupy i balustrada werandy + wisząca zbijalna latarnia naftowa!
+      // Słupy werandy sięgające do podniesionego okapu dachu (Y = 0.65..6.65) + balustrada + przytulna latarnia naftowa
       for (const pz of [-13.2, -7.4, -2.6, 3.2]) {
-        const post = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.18, 4.1, 8), this.matLog);
-        post.position.set(6.0, flY + 2.05, pz); post.castShadow = true;
+        const post = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.18, 6.0, 8), this.matLog);
+        post.position.set(6.0, flY + 3.0, pz); post.castShadow = true;
         this.group.add(post);
         this.colliders.push({
-          minX: 6.0 - 0.17, maxX: 6.0 + 0.17, minY: flY, maxY: flY + 4.1,
+          minX: 6.0 - 0.17, maxX: 6.0 + 0.17, minY: flY, maxY: flY + 6.0,
           minZ: pz - 0.17, maxZ: pz + 0.17,
           isRamp: false, shape: 'cylinder', cx: 6.0, cz: pz, radius: 0.18
         });
       }
       this._addBox(6.0, flY + 0.48, -10.3, 0.18, 0.90, 5.6, this.matLog, 2.0);
       this._addBox(6.0, flY + 0.48,   0.3, 0.18, 0.90, 5.6, this.matLog, 2.0);
-      this._addBreakableLantern(5.6, flY + 3.4, -5.0, 0xffc864, 2.2, 24);
+      this._addBreakableLantern(5.6, flY + 3.2, -5.0, 0xffb854, 0.85, 11);
 
       // Stos narąbanego drewna + pieniek z wbitym toporem 3D na werandzie / przy chacie!
       this._addFirewoodStack(3.0, flY, -12.6, 2.6, 1.4);
       this._addChoppingBlock(7.5, 0.0, -10.2);
 
-      // 5) KAMIENNY KOMINEK Z SHADEROWYM OGNIEM GLSL + KOMIN Z DYMEM!
+      // 5) KAMIENNY KOMINEK — GŁÓWNE ŹRÓDŁO KLIMATYCZNEGO ŚWIATŁA W CIEMNIEJSZYM WNĘTRZU CHATKI!
       this._addBox(-8.0, flY + 1.5, -13.1, 3.8, 3.0, 1.6, this.matMasonry, 2.5);
-      // Palenisko (ciemna wnęka) + żywy shaderowy ogień + komin wystający ponad dach!
-      this._addVisualBox(-8.0, flY + 0.72, -12.25, 1.8, 1.4, 0.35, this.matDarkBroken, 0);
-      this._addShaderFire(-8.0, flY + 0.18, -12.1, 1.15);
-      // Komin kamienny ciągnący się przez poddasze ponad dach (Y = 3.65..10.6)!
-      this._addBox(-8.0, 7.2, -13.1, 2.1, 7.0, 1.8, this.matMasonry, 2.5);
+      // Ciemne palenisko + rozżarzona warstwa węgielków + żywy shaderowy ogień + komin do Y = 11.8 m!
+      this._addVisualBox(-8.0, flY + 0.72, -12.25, 1.85, 1.4, 0.35, this.matDarkBroken, 0);
+      this._addVisualBox(-8.0, flY + 0.09, -12.05, 1.45, 0.10, 0.65, new THREE.MeshBasicMaterial({ color: 0xff4408 }), 0);
+      this._addShaderFire(-8.0, flY + 0.18, -12.0, 1.22, true);
+      // Komin kamienny ciągnący się przez poddasze ponad dach (Y = 3.65..11.85)!
+      this._addBox(-8.0, 7.75, -13.1, 2.1, 8.2, 1.8, this.matMasonry, 2.5);
       // Smużki dymu unoszące się z komina chatki!
       const smokeMat = new THREE.MeshBasicMaterial({ color: 0xd8dce0, transparent: true, opacity: 0.24, depthWrite: false });
       const smokeGeo = new THREE.DodecahedronGeometry(0.65, 1);
       for (let i = 0; i < 6; i++) {
         const sm = new THREE.Mesh(smokeGeo, smokeMat);
-        sm.position.set(-8.0, 10.8 + i * 1.4, -13.1);
+        sm.position.set(-8.0, 12.0 + i * 1.4, -13.1);
         this.group.add(sm);
-        this.smokePlumes.push({ mesh: sm, origin: new THREE.Vector3(-8.0, 10.6, -13.1), offset: i / 6, maxH: 11.5 });
+        this.smokePlumes.push({ mesh: sm, origin: new THREE.Vector3(-8.0, 11.85, -13.1), offset: i / 6, maxH: 11.5 });
       }
 
-      // 6) BOGATE WYPOSAŻENIE WNĘTRZA CHATKI (STÓŁ, ŁAWY, DYWAN, ŁÓŻKO, REGAŁ, TROFEUM POROŻA, LAMPY!)
-      // Dywan przed kominkiem
+      // 6) WYPOSAŻENIE WNĘTRZA CHATKI + PRZYCIEMNIONE AKCENTOWE LAMPKI (ciężar światła spoczywa na kominku!)
       this._addVisualBox(-8.0, flY + 0.05, -9.6, 4.2, 0.04, 2.8, this.matRugRed, 2.0);
-      // Ciężki dębowy stół i dwie ławy w jadalni chatki
-      this._addBox(-13.5, flY + 0.45, -1.5, 3.6, 0.90, 1.8, this.matPlank, 2.0);
-      this._addBox(-13.5, flY + 0.25, -3.1, 3.2, 0.50, 0.65, this.matLog, 2.0);
-      this._addBox(-13.5, flY + 0.25,  0.1, 3.2, 0.50, 0.65, this.matLog, 2.0);
-      // Łóżko drwala w narożniku NW
+      this._addBox(-13.5, flY + 0.45, -1.5, 3.6, 0.90, 1.8, this.matCabinFloorDark, 2.0);
+      this._addBox(-13.5, flY + 0.25, -3.1, 3.2, 0.50, 0.65, this.matCabinCeilingDark, 2.0);
+      this._addBox(-13.5, flY + 0.25,  0.1, 3.2, 0.50, 0.65, this.matCabinCeilingDark, 2.0);
       this._addBox(-15.5, flY + 0.35, -11.4, 3.2, 0.70, 2.0, this.matBedCloth, 2.0);
-      // Regał z zapasami i podświetlona lampa sufitowa (zbijalna!)
-      this._addBox(-1.6, flY + 1.15, -12.8, 2.6, 2.3, 0.9, this.matPlank, 2.0);
-      this._addBreakableLantern(-8.0, 4.0, -5.0, 0xffd27a, 2.2, 24);
-      this._addBreakableLantern(-8.0, 7.6, -9.0, 0xffd27a, 1.8, 22);
+      this._addBox(-1.6, flY + 1.15, -12.8, 2.6, 2.3, 0.9, this.matCabinFloorDark, 2.0);
+      // Słabe, nastrojowe lampki naftowe (nie zalewają już wnętrza — główny klimat daje pulsujący ogień z kominka!)
+      this._addBreakableLantern(-13.5, 3.85, -1.5, 0xffaa44, 0.28, 7.5);
+      this._addBreakableLantern(-8.0, 7.45, -9.0, 0xffaa44, 0.32, 9.0);
     }
 
     // Custom GLSL Procedural Fire (płonący żywy ogień w kominku i w ognisku na polanie!)
-    _addShaderFire(x, y, z, scale = 1.0) {
+    _addShaderFire(x, y, z, scale = 1.0, isFireplace = false) {
       const fireUniforms = { uTime: { value: 0 } };
       this.shaderUniforms.push(fireUniforms);
 
@@ -1005,10 +1207,21 @@
       }
       this.group.add(grp);
 
-      const light = new THREE.PointLight(0xff7b22, 2.8 * scale, 22 * scale);
-      light.position.set(x, y + 1.0 * scale, z);
-      this.group.add(light);
-      this.flickerLights.push({ light, base: 2.8 * scale, phase: x + z });
+      if (isFireplace) {
+        // Główne ciepłe światło rzucane z kominka na środek izby, dywan, stół i schody!
+        const mainFireLight = new THREE.PointLight(0xff6b1a, 3.9, 21.0);
+        mainFireLight.position.set(x, y + 0.95, z + 0.85);
+        const emberLight = new THREE.PointLight(0xff3808, 1.45, 8.0);
+        emberLight.position.set(x, y + 0.45, z + 0.10);
+        this.group.add(mainFireLight, emberLight);
+        this.flickerLights.push({ light: mainFireLight, base: 3.9, phase: x + z });
+        this.flickerLights.push({ light: emberLight, base: 1.45, phase: x + z + 2.1 });
+      } else {
+        const light = new THREE.PointLight(0xff7b22, 2.6 * scale, 20 * scale);
+        light.position.set(x, y + 1.0 * scale, z);
+        this.group.add(light);
+        this.flickerLights.push({ light, base: 2.6 * scale, phase: x + z });
+      }
     }
 
     _addFirewoodStack(x, y, z, w, h) {
@@ -1183,12 +1396,14 @@
     }
 
     _buildProceduralForest() {
-      // Custom GLSL materiał koron drzew z realistycznym kołysaniem wiatrem i podświetleniem słonecznym!
-      const makeLeafMat = (baseHex, tipHex) => {
+      // Custom GLSL proceduralny materiał naturalnego listowia i igliwia (3D fBm kęp liści/igieł + organiczna sylwetka + wiatr!)
+      const makeLeafMat = (baseHex, midHex, tipHex, speciesMode = 0.0) => {
         const u = {
           uTime: { value: 0 },
           uBaseCol: { value: new THREE.Color(baseHex) },
+          uMidCol: { value: new THREE.Color(midHex) },
           uTipCol: { value: new THREE.Color(tipHex) },
+          uMode: { value: speciesMode },
           uSunDir: { value: new THREE.Vector3(0.55, 0.34, -0.76).normalize() }
         };
         this.shaderUniforms.push(u);
@@ -1196,12 +1411,23 @@
           uniforms: u,
           vertexShader: [
             'uniform float uTime;',
+            'uniform float uMode;',
             'varying vec3 vNormalW;',
             'varying vec3 vWorldPos;',
-            'varying float vLocalY;',
+            'varying vec3 vLocalPos;',
+            'varying float vBump;',
             'void main() {',
-            '  vLocalY = position.y;',
+            '  vLocalPos = position;',
             '  vec3 pos = position;',
+            '  float w1 = sin(pos.x * 2.9 + pos.y * 2.4 + pos.z * 2.7);',
+            '  float w2 = cos(pos.x * 5.7 - pos.y * 4.3 + pos.z * 5.1);',
+            '  float bump = w1 * 0.55 + w2 * 0.45;',
+            '  float dispAmp = (uMode < 0.5) ? 0.24 : 0.32;',
+            '  pos += normal * (bump * dispAmp);',
+            '  if (uMode < 0.5) {',
+            '    pos.y -= length(pos.xz) * 0.14;',
+            '  }',
+            '  vBump = bump;',
             '  #ifdef USE_INSTANCING',
             '    vec4 wp0 = modelMatrix * instanceMatrix * vec4(pos, 1.0);',
             '    mat3 nMat = mat3(modelMatrix * instanceMatrix);',
@@ -1209,33 +1435,85 @@
             '    vec4 wp0 = modelMatrix * vec4(pos, 1.0);',
             '    mat3 nMat = mat3(modelMatrix);',
             '  #endif',
-            '  float sway = max(0.0, wp0.y - 2.0) * 0.032;',
+            '  float sway = max(0.0, wp0.y - 2.0) * 0.030;',
             '  wp0.x += sin(uTime * 1.45 + wp0.x * 0.22 + wp0.z * 0.18) * sway;',
             '  wp0.z += cos(uTime * 1.15 + wp0.z * 0.25) * sway * 0.75;',
+            '  wp0.y += sin(uTime * 3.8 + wp0.x * 1.9 + wp0.z * 1.7) * 0.035;',
             '  vWorldPos = wp0.xyz;',
             '  vNormalW = normalize(nMat * normal);',
             '  gl_Position = projectionMatrix * viewMatrix * wp0;',
             '}'
           ].join('\n'),
           fragmentShader: [
+            'uniform float uTime;',
             'uniform vec3 uBaseCol;',
+            'uniform vec3 uMidCol;',
             'uniform vec3 uTipCol;',
+            'uniform float uMode;',
             'uniform vec3 uSunDir;',
             'varying vec3 vNormalW;',
             'varying vec3 vWorldPos;',
-            'varying float vLocalY;',
+            'varying vec3 vLocalPos;',
+            'varying float vBump;',
+            '',
+            'float hash31(vec3 p) {',
+            '  p = fract(p * vec3(443.897, 441.423, 437.195));',
+            '  p += dot(p, p.yzx + 19.19);',
+            '  return fract((p.x + p.y) * p.z);',
+            '}',
+            'float noise3(vec3 p) {',
+            '  vec3 i = floor(p);',
+            '  vec3 f = fract(p);',
+            '  f = f * f * (3.0 - 2.0 * f);',
+            '  float n000 = hash31(i + vec3(0.0, 0.0, 0.0));',
+            '  float n100 = hash31(i + vec3(1.0, 0.0, 0.0));',
+            '  float n010 = hash31(i + vec3(0.0, 1.0, 0.0));',
+            '  float n110 = hash31(i + vec3(1.0, 1.0, 0.0));',
+            '  float n001 = hash31(i + vec3(0.0, 0.0, 1.0));',
+            '  float n101 = hash31(i + vec3(1.0, 0.0, 1.0));',
+            '  float n011 = hash31(i + vec3(0.0, 1.0, 1.0));',
+            '  float n111 = hash31(i + vec3(1.0, 1.0, 1.0));',
+            '  float nx00 = mix(n000, n100, f.x);',
+            '  float nx10 = mix(n010, n110, f.x);',
+            '  float nx01 = mix(n001, n101, f.x);',
+            '  float nx11 = mix(n011, n111, f.x);',
+            '  return mix(mix(nx00, nx10, f.y), mix(nx01, nx11, f.y), f.z);',
+            '}',
             'void main() {',
             '  vec3 N = normalize(vNormalW);',
             '  vec3 L = normalize(uSunDir);',
-            '  float ndl = dot(N, L) * 0.5 + 0.5;',
-            '  // Subsurface scattering — słońce przeświecające złotem przez liście!',
             '  vec3 V = normalize(cameraPosition - vWorldPos);',
-            '  float backLit = pow(clamp(dot(V, -L), 0.0, 1.0), 3.0) * 0.45;',
-            '  float grad = clamp(vLocalY * 0.28 + 0.5, 0.0, 1.0);',
-            '  vec3 col = mix(uBaseCol, uTipCol, grad * 0.75 + ndl * 0.35);',
-            '  col *= (0.52 + 0.65 * ndl);',
-            '  col += vec3(0.95, 0.76, 0.32) * backLit * 0.65;',
-            '  // Lekka wykładnicza mgła Złotej Godziny dopasowana do sceny',
+            '',
+            '  vec3 tp = vWorldPos;',
+            '  float detail = 0.0;',
+            '  float micro = 0.0;',
+            '  if (uMode < 0.5) {',
+            '    vec3 p1 = vec3(tp.x * 2.2, tp.y * 3.4, tp.z * 2.2);',
+            '    vec3 p2 = vec3(tp.x * 6.8, tp.y * 9.5, tp.z * 6.8);',
+            '    detail = noise3(p1) * 0.62 + noise3(p2) * 0.38;',
+            '    micro = noise3(tp * 16.0);',
+            '  } else if (uMode < 1.5) {',
+            '    float cl1 = noise3(tp * 1.9);',
+            '    float cl2 = noise3(tp * 4.8 + vec3(3.1, 1.7, 2.3));',
+            '    detail = cl1 * 0.55 + cl2 * 0.45;',
+            '    micro = noise3(tp * 11.5);',
+            '  } else {',
+            '    float cl1 = noise3(tp * 2.6 + vec3(0.0, uTime * 0.15, 0.0));',
+            '    float cl2 = noise3(tp * 7.2);',
+            '    detail = cl1 * 0.50 + cl2 * 0.50;',
+            '    micro = noise3(tp * 14.5);',
+            '  }',
+            '',
+            '  float canopyAO = smoothstep(0.18, 0.84, detail * 0.78 + vBump * 0.22 + 0.15);',
+            '  float ndl = clamp(dot(N, L) * 0.55 + 0.45, 0.0, 1.0);',
+            '  float sunlit = clamp(ndl * 0.72 + micro * 0.36, 0.0, 1.0);',
+            '  float backLit = pow(clamp(dot(V, -L), 0.0, 1.0), 3.2) * (0.35 + 0.45 * micro);',
+            '',
+            '  vec3 col = mix(uBaseCol, uMidCol, canopyAO);',
+            '  col = mix(col, uTipCol, smoothstep(0.42, 0.92, sunlit * canopyAO + (micro - 0.35) * 0.35));',
+            '  col *= (0.44 + 0.74 * ndl) * (0.72 + 0.38 * canopyAO);',
+            '  col += vec3(0.95, 0.76, 0.34) * backLit * 0.58;',
+            '',
             '  float dist = length(cameraPosition - vWorldPos);',
             '  float fogF = 1.0 - exp(-pow(dist * 0.0068, 2.0));',
             '  col = mix(col, vec3(0.23, 0.21, 0.17), clamp(fogF, 0.0, 1.0));',
@@ -1245,9 +1523,9 @@
         });
       };
 
-      const pineMat = makeLeafMat('#16381c', '#3c6e2c');
-      const oakMat  = makeLeafMat('#2d4f1e', '#869a2c');
-      const birchMat = makeLeafMat('#467326', '#c6b438'); // Złocące się brzozy!
+      const pineMat  = makeLeafMat('#0c2110', '#1e421c', '#456e2b', 0.0);
+      const oakMat   = makeLeafMat('#162c11', '#2f541d', '#7b8f2a', 1.0);
+      const birchMat = makeLeafMat('#254214', '#4d7823', '#cbb63a', 2.0);
 
       const pines = [], oaks = [], birches = [];
       const allTrees = [];
@@ -1302,7 +1580,7 @@
         const pTrunkIM = new THREE.InstancedMesh(pTrunkGeo, this.matBark, pines.length);
         pTrunkIM.castShadow = true; pTrunkIM.receiveShadow = true;
 
-        const coneGeo = new THREE.ConeGeometry(2.6, 4.4, 7);
+        const coneGeo = new THREE.ConeGeometry(2.75, 4.4, 9, 3);
         const pCrownIM = new THREE.InstancedMesh(coneGeo, pineMat, pines.length * 4);
         pCrownIM.castShadow = true;
 
@@ -1336,11 +1614,11 @@
 
       // B) INSTANCED ROZŁOŻYSTE DĘBY (grube sękate pnie + 4-kulkowe nieregularne korony!)
       if (oaks.length > 0) {
-        const oTrunkGeo = new THREE.CylinderGeometry(0.42, 0.72, 6.4, 8);
-        const oTrunkIM = new THREE.InstancedMesh(oTrunkGeo, this.matBark, oaks.length);
+        const oTrunkGeo = new THREE.CylinderGeometry(0.42, 0.74, 6.4, 9);
+        const oTrunkIM = new THREE.InstancedMesh(oTrunkGeo, this.matOakBark, oaks.length);
         oTrunkIM.castShadow = true; oTrunkIM.receiveShadow = true;
 
-        const oFoliageGeo = new THREE.DodecahedronGeometry(2.85, 1);
+        const oFoliageGeo = new THREE.IcosahedronGeometry(2.85, 2);
         const oFoliageIM = new THREE.InstancedMesh(oFoliageGeo, oakMat, oaks.length * 4);
         oFoliageIM.castShadow = true;
 
@@ -1378,7 +1656,7 @@
         const bTrunkIM = new THREE.InstancedMesh(bTrunkGeo, this.matBirch, birches.length);
         bTrunkIM.castShadow = true;
 
-        const bLeafGeo = new THREE.DodecahedronGeometry(2.1, 1);
+        const bLeafGeo = new THREE.IcosahedronGeometry(2.1, 2);
         const bLeafIM = new THREE.InstancedMesh(bLeafGeo, birchMat, birches.length * 3);
         bLeafIM.castShadow = true;
 
