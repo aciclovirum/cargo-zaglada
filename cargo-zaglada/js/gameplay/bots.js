@@ -668,22 +668,24 @@
       const airborne = Boolean(opts.airborne);
       const jetActive = Boolean(opts.jetActive);
       const hasQuad = Boolean(opts.hasQuad);
+      const crouch = THREE.MathUtils.clamp(opts.crouch || 0, 0, 1);
 
-      // 1. Dwustawowe nogi (bieg vs pozycja w locie)
+      // 1. Dwustawowe nogi (bieg vs kucanie [C] vs pozycja w locie)
       if (airborne) {
         rig.legL.rotation.x = THREE.MathUtils.lerp(rig.legL.rotation.x, -0.42, Math.min(1, dt * 10));
         rig.kneeL.rotation.x = THREE.MathUtils.lerp(rig.kneeL.rotation.x, 0.72, Math.min(1, dt * 10));
         rig.legR.rotation.x = THREE.MathUtils.lerp(rig.legR.rotation.x, 0.18, Math.min(1, dt * 10));
         rig.kneeR.rotation.x = THREE.MathUtils.lerp(rig.kneeR.rotation.x, 0.42, Math.min(1, dt * 10));
-        rig.bodyRoot.position.y = 0.06;
+        rig.bodyRoot.position.y = 0.06 - crouch * 0.22;
       } else {
-        const swing = Math.sin(walkPhase) * 0.68 * Math.min(1, speedNorm);
-        const opp = Math.sin(walkPhase + Math.PI) * 0.68 * Math.min(1, speedNorm);
-        rig.legL.rotation.x = swing;
-        rig.kneeL.rotation.x = Math.max(0, Math.sin(walkPhase - 0.75)) * 0.75 * Math.min(1, speedNorm);
-        rig.legR.rotation.x = opp;
-        rig.kneeR.rotation.x = Math.max(0, Math.sin(walkPhase + Math.PI - 0.75)) * 0.75 * Math.min(1, speedNorm);
-        rig.bodyRoot.position.y = Math.abs(Math.sin(walkPhase)) * 0.07 * Math.min(1, speedNorm) + Math.sin(time * 2.5) * 0.015;
+        const swingScale = 1 - crouch * 0.42;
+        const swing = Math.sin(walkPhase) * 0.68 * Math.min(1, speedNorm) * swingScale;
+        const opp = Math.sin(walkPhase + Math.PI) * 0.68 * Math.min(1, speedNorm) * swingScale;
+        rig.legL.rotation.x = swing - crouch * 0.62;
+        rig.kneeL.rotation.x = Math.max(0, Math.sin(walkPhase - 0.75)) * 0.75 * Math.min(1, speedNorm) * swingScale + crouch * 1.15;
+        rig.legR.rotation.x = opp - crouch * 0.62;
+        rig.kneeR.rotation.x = Math.max(0, Math.sin(walkPhase + Math.PI - 0.75)) * 0.75 * Math.min(1, speedNorm) * swingScale + crouch * 1.15;
+        rig.bodyRoot.position.y = Math.abs(Math.sin(walkPhase)) * 0.07 * Math.min(1, speedNorm) * swingScale + Math.sin(time * 2.5) * 0.015 - crouch * 0.34;
       }
 
       // 2. Odrzut broni, flinch trafienia i lekki skręt tułowia
@@ -698,7 +700,7 @@
         flinchX = -Math.sin((rig.flinchTimer / 0.20) * Math.PI) * 0.28;
       }
 
-      rig.torso.rotation.x = (airborne ? 0.16 : 0.08 * Math.min(1, speedNorm)) + flinchX - recoilPitch * 0.35;
+      rig.torso.rotation.x = (airborne ? 0.16 : 0.08 * Math.min(1, speedNorm)) + crouch * 0.26 + flinchX - recoilPitch * 0.35;
       rig.torso.rotation.y = Math.sin(walkPhase) * 0.10 * Math.min(1, speedNorm);
       rig.armR.rotation.x = -0.62 - recoilPitch;
       rig.armL.rotation.x = -0.52 - recoilPitch * 0.75;

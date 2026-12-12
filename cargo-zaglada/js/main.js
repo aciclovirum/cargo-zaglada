@@ -626,8 +626,12 @@
         dashActiveTimer: 0,
         bunnyWindow: 0,
         wasGrounded: false,
-        airJumpsLeft: 0
+        airJumpsLeft: 0,
+        crouching: false,
+        crouchToggle: false,
+        crouchLerp: 0
       };
+      this.basePlayerHeight = (Quake.CONFIG && Quake.CONFIG.PLAYER && Quake.CONFIG.PLAYER.HEIGHT) ? Quake.CONFIG.PLAYER.HEIGHT : 1.8;
 
       this.keys = {};
       this.mouseDown = false;
@@ -1752,7 +1756,8 @@
 
       // 1. Dynamiczne znaczniki celownika rozszerzające się przy strzale i w ruchu
       const moveSpeed = Math.hypot(this.player.vel.x, this.player.vel.z);
-      const targetBaseSpread = Math.min(0.45, moveSpeed * 0.025) + (this.player.grounded ? 0 : 0.35);
+      const crouchTight = 1 - (this.player.crouchLerp || 0) * 0.45;
+      const targetBaseSpread = (Math.min(0.45, moveSpeed * 0.025) + (this.player.grounded ? 0 : 0.35)) * crouchTight;
       this.crosshairSpread = THREE.MathUtils.lerp(this.crosshairSpread, targetBaseSpread, Math.min(1, dt * 11));
 
       const gap = 11 + this.crosshairSpread * 20;
@@ -1824,6 +1829,34 @@
         ctx.fillText('RAIL OPTICS 2.4X', cx, cy + 112);
         ctx.restore();
       }
+    }
+
+    _getPlayerEyeHeight() {
+      const baseEye = (Quake.CONFIG && Quake.CONFIG.PLAYER && Quake.CONFIG.PLAYER.EYE_HEIGHT)
+        ? Quake.CONFIG.PLAYER.EYE_HEIGHT
+        : 1.65;
+      return THREE.MathUtils.lerp(baseEye, baseEye * 0.58, this.player.crouchLerp || 0);
+    }
+
+    _canStandUp() {
+      if (!this.map || !this.map.colliders) return true;
+      const px = this.player.pos.x;
+      const py = this.player.pos.y;
+      const pz = this.player.pos.z;
+      const r = 0.38;
+      const standTop = py + (this.basePlayerHeight || 1.8);
+      const crouchTop = py + 1.05;
+      const cols = this.map.colliders;
+      for (let i = 0; i < cols.length; i++) {
+        const c = cols[i];
+        if (c.isRamp) continue;
+        if (px + r > c.minX && px - r < c.maxX && pz + r > c.minZ && pz - r < c.maxZ) {
+          if (c.minY < standTop && c.maxY > crouchTop) {
+            return false;
+          }
+        }
+      }
+      return true;
     }
 
     _triggerDash() {
@@ -1905,7 +1938,8 @@
         walkPhase: this.player.walkBob * 0.78,
         airborne,
         jetActive,
-        hasQuad: this.player.quadTimer > 0
+        hasQuad: this.player.quadTimer > 0,
+        crouch: this.player.crouchLerp || 0
       });
     }
 
@@ -1936,7 +1970,8 @@
       const maxDashHud = 2 + ((this._getPerkMods().extraDashCharges) || 0);
       let pips = '';
       for (let dIdx = 1; dIdx <= maxDashHud; dIdx++) pips += (dIdx > 1 ? ' ' : '') + (this.player.dashCharges >= dIdx ? '■' : '□');
-      el.textContent = `[V] ${this.thirdPerson ? '3.OS' : 'FPS'} | [Q] DASH: ${pips} | ${spd.toFixed(1)} m/s`;
+      const kucTag = this.player.crouching ? ' | [C] KUC' : '';
+      el.textContent = `[V] ${this.thirdPerson ? '3.OS' : 'FPS'}${kucTag} | [Q] DASH: ${pips} | ${spd.toFixed(1)} m/s`;
       el.style.color = spd > 14.5 ? '#7ae582' : '#bfefff';
     }
 
@@ -2621,6 +2656,7 @@
         <span><b>PPM</b> Alt-Fire / Zoom</span>
         <span><b>Q / E</b> Dash</span>
         <span><b>Spacja</b> Skok / Bunny-Hop</span>
+        <span><b>C / X</b> Kucanie (trzymaj / przełącz)</span>
         <span><b>F</b> Latarka</span>
         <span><b>V</b> Kamera 1./3. os.</span>
         <span><b>1–5</b> Bronie</span>
@@ -2842,6 +2878,9 @@
         if (e.code === 'KeyV' && !e.repeat) {
           this._toggleThirdPerson();
         }
+        if (e.code === 'KeyX' && !e.repeat && this.player.alive) {
+          this.player.crouchToggle = !this.player.crouchToggle;
+        }
         if (['Digit1', 'Digit2', 'Digit3', 'Digit4', 'Digit5'].includes(e.code)) {
           const slot = Number(e.code.replace('Digit', ''));
           this.weapons.selectWeapon(slot);
@@ -2882,7 +2921,7 @@
           }
         } else if (e.button === 2 && this.player.alive) {
           this.rightMouseDown = true;
-          const eyePos = this.player.pos.clone().add(new THREE.Vector3(0, Quake.CONFIG.PLAYER.EYE_HEIGHT, 0));
+          const eyePos = this.player.pos.clone().add(new THREE.Vector3(0, this._getPlayerEyeHeight(), 0));
           const forward = new THREE.Vector3(0, 0, -1).applyEuler(new THREE.Euler(this.player.pitch, this.player.yaw, 0, 'YXZ'));
           const targets = this._collectTargets();
           if (this.weapons.altFire) {
@@ -3287,6 +3326,9 @@
       this.player.alive = true;
       this.player.quadTimer = 0;
       this.player.jumpPadTimer = 0;
+      this.player.crouching = false;
+      this.player.crouchToggle = false;
+      this.player.crouchLerp = 0;
       const pMods = this._getPerkMods();
       this.player.airJumpsLeft = pMods.extraAirJumps || 0;
       this.player.dashCharges = 2 + (pMods.extraDashCharges || 0);
@@ -3513,8 +3555,11 @@
       } else if (target.kind === 'bot' && this.bots) {
         if (target.basePos) this._spawnBloodDecal(target.basePos, 0.70);
         this.bots.damageBot(target, damage, 'player', this.profile.nick, this._getSkirmishCallbacks());
-      } else if ((target.kind === 'car' || target.kind === 'lamp') && this.map && this.map.damageDestructible) {
-        this.map.damageDestructible(target, damage, this.particles, this.audio, (car) => this._onCarExploded(car));
+      } else if ((target.kind === 'car' || target.kind === 'lamp' || target.kind === 'glass' || target.kind === 'fusebox' || target.kind === 'prop') && this.map && this.map.damageDestructible) {
+        const destroyed = this.map.damageDestructible(target, damage, this.particles, this.audio, (car) => this._onCarExploded(car));
+        if (destroyed && target.kind === 'fusebox') {
+          this._showPickupToast('BEZPIECZNIKI ZNISZCZONE — ZGASŁA SEKCJA ŚWIATEŁ!', '#ffaa33');
+        }
       } else if (target.kind === 'player') {
         this.network.broadcast({
           type: 'hit',
@@ -3745,7 +3790,7 @@
           }
 
           if (this.mouseDown) {
-            const eyePos = this.player.pos.clone().add(new THREE.Vector3(0, Quake.CONFIG.PLAYER.EYE_HEIGHT, 0));
+            const eyePos = this.player.pos.clone().add(new THREE.Vector3(0, this._getPlayerEyeHeight(), 0));
             const forward = new THREE.Vector3(0, 0, -1).applyEuler(new THREE.Euler(this.player.pitch, this.player.yaw, 0, 'YXZ'));
             const targets = this._collectTargets();
 
@@ -3952,7 +3997,21 @@
         this.player.bunnyWindow = Math.max(0, this.player.bunnyWindow - dt);
       }
 
-      const speed = this.keys['ShiftLeft'] ? cfg.SPRINT_SPEED : cfg.MOVE_SPEED;
+      // Kucanie: [C] przytrzymaj lub [X] przełącz (bezpieczne w przeglądarce — zero konfliktów ze skrótami Ctrl!)
+      if (this.keys['ShiftLeft'] && this.player.crouchToggle && this._canStandUp()) {
+        this.player.crouchToggle = false;
+      }
+      const wantsCrouch = Boolean(this.keys['KeyC'] || this.player.crouchToggle);
+      if (wantsCrouch) {
+        this.player.crouching = true;
+      } else if (this.player.crouching) {
+        if (this._canStandUp()) this.player.crouching = false;
+      }
+      this.player.crouchLerp = THREE.MathUtils.lerp(this.player.crouchLerp, this.player.crouching ? 1.0 : 0.0, Math.min(1, dt * 13));
+
+      const speed = this.player.crouching
+        ? (cfg.MOVE_SPEED * 0.56)
+        : (this.keys['ShiftLeft'] ? cfg.SPRINT_SPEED : cfg.MOVE_SPEED);
       const curHorizSpd = Math.hypot(this.player.vel.x, this.player.vel.z);
 
       if (this.player.dashActiveTimer <= 0) {
@@ -3983,6 +4042,10 @@
       }
 
       if (this.keys['Space'] && this.player.grounded) {
+        if (this.player.crouchToggle && this._canStandUp()) {
+          this.player.crouchToggle = false;
+          this.player.crouching = false;
+        }
         // Rytmiczny bunny-hop dodaje lekki bonus pędu przy wybiciu!
         if (this.player.bunnyWindow > 0 && moveDir.lengthSq() > 0 && curHorizSpd >= speed * 0.9) {
           const boosted = Math.min(cfg.SPRINT_SPEED * 1.65, Math.max(curHorizSpd * 1.12, speed * 1.14));
@@ -3998,6 +4061,10 @@
 
       if (this.player.lavaCooldown > 0) this.player.lavaCooldown -= dt;
 
+      const prevCfgH = cfg.HEIGHT;
+      if (typeof prevCfgH === 'number') {
+        cfg.HEIGHT = this.player.crouching ? Math.min(prevCfgH, 1.12) : this.basePlayerHeight;
+      }
       this.player.grounded = this.physics.resolvePlayer(this.player.pos, this.player.vel, dt, {
         onJumpPad: (jp) => {
           this.audio.playJumpPad();
@@ -4047,13 +4114,14 @@
           return true;
         }
       });
+      if (typeof prevCfgH === 'number') cfg.HEIGHT = this.basePlayerHeight;
 
       if (this.player.grounded) {
         this.player.jumpPadTimer = 0;
         this.player.airJumpsLeft = this._getPerkMods().extraAirJumps || 0;
       }
 
-      const eyePos = this.player.pos.clone().add(new THREE.Vector3(0, cfg.EYE_HEIGHT, 0));
+      const eyePos = this.player.pos.clone().add(new THREE.Vector3(0, this._getPlayerEyeHeight(), 0));
       this.camera.rotation.order = 'YXZ';
       this.camera.rotation.y = this.player.yaw;
       this.camera.rotation.x = this.player.pitch;

@@ -1794,9 +1794,28 @@
 
     _raycastTargets(origin, dir, maxDist, targets, pierceAll = false) {
       const hits = [];
+      const invX = Math.abs(dir.x) > 1e-6 ? 1 / dir.x : 1e9;
+      const invY = Math.abs(dir.y) > 1e-6 ? 1 / dir.y : 1e9;
+      const invZ = Math.abs(dir.z) > 1e-6 ? 1 / dir.z : 1e9;
+
       for (let i = 0; i < targets.length; i++) {
         const t = targets[i];
         if (!t || !t.alive || !t.pos) continue;
+
+        // Precyzyjna kolizja AABB dla płaskich celów (np. zbijalne szyby witryn sklepowych!)
+        if (t.hitBox) {
+          const hb = t.hitBox;
+          const t1 = (hb.minX - origin.x) * invX, t2 = (hb.maxX - origin.x) * invX;
+          const t3 = (hb.minY - origin.y) * invY, t4 = (hb.maxY - origin.y) * invY;
+          const t5 = (hb.minZ - origin.z) * invZ, t6 = (hb.maxZ - origin.z) * invZ;
+          const tEnter = Math.max(Math.min(t1, t2), Math.min(t3, t4), Math.min(t5, t6));
+          const tExit = Math.min(Math.max(t1, t2), Math.max(t3, t4), Math.max(t5, t6));
+          if (tExit >= 0 && tEnter <= tExit && tEnter > 0.08 && tEnter < maxDist) {
+            hits.push({ target: t, dist: tEnter, point: origin.clone().addScaledVector(dir, tEnter) });
+          }
+          continue;
+        }
+
         const r = (t.radius || 0.72) * 1.15;
         const oc = origin.clone().sub(t.pos);
         const b = oc.dot(dir);
