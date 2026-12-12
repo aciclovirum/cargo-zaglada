@@ -133,7 +133,8 @@
     kosmos: 'Kosmos',
     blokowisko: 'Osiedle Beton',
     metro: "Stacja Metra '96",
-    huta: 'Huta / Elektrociepłownia'
+    huta: 'Huta / Elektrociepłownia',
+    las: 'Prastary Las (Złota Polana)'
   };
 
   const STORAGE_KEY = 'cargo_zaglada_profile_v1';
@@ -185,7 +186,8 @@
           kosmos: mkRec(),
           blokowisko: mkRec(),
           metro: mkRec(),
-          huta: mkRec()
+          huta: mkRec(),
+          las: mkRec()
         },
         unlockedSkins: ['cnc']
       };

@@ -25,6 +25,7 @@
       this.ambientNodes = [];
       this.currentAmbientMap = null;
       this.metroRumbleTimer = 0;
+      this.forestBirdTimer = 0;
     }
 
     init() {
@@ -118,6 +119,12 @@
           this.metroRumbleTimer = 14 + Math.random() * 14;
           this._playMetroDistantTrain();
         }
+      } else if (this.currentAmbientMap === 'las' && dt) {
+        this.forestBirdTimer -= dt;
+        if (this.forestBirdTimer <= 0) {
+          this.forestBirdTimer = 4.5 + Math.random() * 6.5;
+          this._playForestBirdChirp();
+        }
       }
     }
 
@@ -198,6 +205,36 @@
         hum.start(t);
         this.ambientNodes.push(drone, filt, g, hum, hg);
         this.metroRumbleTimer = 6.0;
+      } else if (mapId === 'las') {
+        // Prastary Las: szum wiatru w koronach drzew + przestrzenny 3D szum wodospadu (22, 2, -54) + 3D trzask ogniska (-18, 1, 18)!
+        const breeze = this.ctx.createBufferSource();
+        breeze.buffer = this.noiseBuf; breeze.loop = true;
+        const bFilt = this.ctx.createBiquadFilter();
+        bFilt.type = 'bandpass'; bFilt.frequency.value = 440; bFilt.Q.value = 1.6;
+        const bGain = this.ctx.createGain(); bGain.gain.value = 0.12;
+        breeze.connect(bFilt); bFilt.connect(bGain); bGain.connect(this.ambientGain);
+        breeze.start(t);
+
+        const wf = this.ctx.createBufferSource();
+        wf.buffer = this.noiseBuf; wf.loop = true;
+        const wfFilt = this.ctx.createBiquadFilter();
+        wfFilt.type = 'lowpass'; wfFilt.frequency.value = 720;
+        const wfGain = this.ctx.createGain(); wfGain.gain.value = 0.45;
+        const wfPan = this._makeDest(new THREE.Vector3(22, 2.0, -54));
+        wf.connect(wfFilt); wfFilt.connect(wfGain); wfGain.connect(wfPan);
+        wf.start(t);
+
+        const camp = this.ctx.createBufferSource();
+        camp.buffer = this.noiseBuf; camp.loop = true;
+        const cFilt = this.ctx.createBiquadFilter();
+        cFilt.type = 'bandpass'; cFilt.frequency.value = 1350; cFilt.Q.value = 2.8;
+        const cGain = this.ctx.createGain(); cGain.gain.value = 0.16;
+        const cPan = this._makeDest(new THREE.Vector3(-18, 1.0, 18));
+        camp.connect(cFilt); cFilt.connect(cGain); cGain.connect(cPan);
+        camp.start(t);
+
+        this.ambientNodes.push(breeze, bFilt, bGain, wf, wfFilt, wfGain, wfPan, camp, cFilt, cGain, cPan);
+        this.forestBirdTimer = 2.5;
       } else if (mapId === 'huta') {
         // Huta / Elektrociepłownia: głęboki pomruk turbin 60Hz + daleki szum pieca i pary
         const furn = this.ctx.createBufferSource();
@@ -224,6 +261,29 @@
         osc.connect(g); g.connect(this.ambientGain);
         osc.start(t);
         this.ambientNodes.push(osc, g);
+      }
+    }
+
+    _playForestBirdChirp() {
+      if (!this.ctx || this.sfxVol <= 0.01) return;
+      const t = this.ctx.currentTime;
+      const baseF = 1850 + Math.random() * 1400;
+      const notes = 2 + Math.floor(Math.random() * 3);
+      const pos = new THREE.Vector3((Math.random() - 0.5) * 90, 9 + Math.random() * 8, (Math.random() - 0.5) * 90);
+      const dest = this._makeDest(pos);
+      for (let i = 0; i < notes; i++) {
+        const st = t + i * 0.11;
+        const osc = this.ctx.createOscillator();
+        const g = this.ctx.createGain();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(baseF * (0.92 + Math.random() * 0.25), st);
+        osc.frequency.exponentialRampToValueAtTime(baseF * (1.28 + Math.random() * 0.25), st + 0.045);
+        osc.frequency.exponentialRampToValueAtTime(baseF * 0.85, st + 0.095);
+        g.gain.setValueAtTime(0.001, st);
+        g.gain.linearRampToValueAtTime(0.055 * this.sfxVol, st + 0.02);
+        g.gain.exponentialRampToValueAtTime(0.001, st + 0.10);
+        osc.connect(g); g.connect(dest);
+        osc.start(st); osc.stop(st + 0.11);
       }
     }
 
@@ -1533,6 +1593,12 @@
           grad.addColorStop(0.45, '#1e2c3d');
           grad.addColorStop(0.55, '#4c5c6e');
           grad.addColorStop(1.0, '#121820');
+        } else if (skyType === 'las') {
+          grad.addColorStop(0.0, '#1e4e8c');
+          grad.addColorStop(0.38, '#7aa4c8');
+          grad.addColorStop(0.54, '#f0a85a');
+          grad.addColorStop(0.70, '#385226');
+          grad.addColorStop(1.0, '#1a2912');
         } else if (skyType === 'huta') {
           grad.addColorStop(0.0, '#1b1416');
           grad.addColorStop(0.42, '#4a2b20');
@@ -2052,7 +2118,7 @@
         this.atmosphere = null;
       }
 
-      const mode = skyType === 'blokowisko' ? 'snow' : (skyType === 'metro' ? 'metro' : (skyType === 'space' ? 'space' : 'lava'));
+      const mode = skyType === 'las' ? 'forest' : (skyType === 'blokowisko' ? 'snow' : (skyType === 'metro' ? 'metro' : (skyType === 'space' ? 'space' : 'lava')));
       const count = mode === 'metro' ? 220 : (mode === 'snow' ? 360 : (mode === 'space' ? 460 : 400));
       const positions = new Float32Array(count * 3);
       const colors = new Float32Array(count * 3);
@@ -2061,7 +2127,20 @@
       const col = new THREE.Color();
 
       for (let i = 0; i < count; i++) {
-        if (mode === 'snow') {
+        if (mode === 'forest') {
+          // Złote pyłki w promieniach słońca i powoli opadające liście leśne!
+          positions[i * 3] = (Math.random() - 0.5) * 145;
+          positions[i * 3 + 1] = 0.6 + Math.random() * 19.0;
+          positions[i * 3 + 2] = (Math.random() - 0.5) * 145;
+          const pick = Math.random();
+          if (pick < 0.50) col.setHex(0xffe07a);
+          else if (pick < 0.80) col.setHex(0xd8a638);
+          else col.setHex(0x98d44a);
+          meta[i * 4] = 0.35 + (Math.random() - 0.5) * 0.45;
+          meta[i * 4 + 1] = -(0.35 + Math.random() * 0.55);
+          meta[i * 4 + 2] = 0.25 + (Math.random() - 0.5) * 0.45;
+          meta[i * 4 + 3] = Math.random() * Math.PI * 2;
+        } else if (mode === 'snow') {
           // Lekki, nie za gęsty śnieg nad podwórkiem i dachami (Y: 0.1..26.0, nie pada w piwnicach)
           positions[i * 3] = (Math.random() - 0.5) * 150;
           positions[i * 3 + 1] = 0.2 + Math.random() * 25.8;
@@ -2167,7 +2246,16 @@
         const mIdx = i * 4;
         const phase = meta[mIdx + 3];
 
-        if (mode === 'snow') {
+        if (mode === 'forest') {
+          positions[idx] += (meta[mIdx] + Math.sin(time * 1.4 + phase) * 0.72) * dt;
+          positions[idx + 1] += meta[mIdx + 1] * dt;
+          positions[idx + 2] += (meta[mIdx + 2] + Math.cos(time * 1.1 + phase) * 0.65) * dt;
+          if (positions[idx + 1] < 0.25) {
+            positions[idx] = (Math.random() - 0.5) * 145;
+            positions[idx + 1] = 18.0 + Math.random() * 3.0;
+            positions[idx + 2] = (Math.random() - 0.5) * 145;
+          }
+        } else if (mode === 'snow') {
           positions[idx] += (meta[mIdx] + Math.sin(time * 1.15 + phase) * 0.55) * dt;
           positions[idx + 1] += meta[mIdx + 1] * dt;
           positions[idx + 2] += (meta[mIdx + 2] + Math.cos(time * 0.95 + phase) * 0.45) * dt;
@@ -2233,9 +2321,13 @@
       }
 
       this.bloodDecals = [];
-      const domeType = (cfg.skyType === 'metro' || cfg.skyType === 'huta') ? (cfg.skyType === 'huta' ? 'twierdza' : 'blokowisko') : cfg.skyType;
-      this.skyDome = this.tex.createSkyDome(domeType);
-      this.scene.add(this.skyDome);
+      if (cfg.skyType !== 'las') {
+        const domeType = (cfg.skyType === 'metro' || cfg.skyType === 'huta') ? (cfg.skyType === 'huta' ? 'twierdza' : 'blokowisko') : cfg.skyType;
+        this.skyDome = this.tex.createSkyDome(domeType);
+        this.scene.add(this.skyDome);
+      } else {
+        this.skyDome = null;
+      }
       this._updateEnvironmentMap(cfg.skyType);
       this.scene.fog = new THREE.FogExp2(cfg.fogColor, cfg.fogDensity);
 
@@ -2249,7 +2341,16 @@
         this.hemiLight.groundColor.setHex(0x1f252e);
         this.baseHemiIntensity = 0.58;
         this.baseDirIntensity = 0.28;
+      } else if (cfg.skyType === 'las') {
+        this.hemiLight.color.setHex(0xffe0ad);
+        this.hemiLight.groundColor.setHex(0x28381d);
+        this.dirLight.color.setHex(0xffd08a);
+        this.dirLight.position.set(55, 34, -76);
+        this.baseHemiIntensity = 0.92;
+        this.baseDirIntensity = 1.18;
       } else if (cfg.skyType === 'huta') {
+        this.dirLight.color.setHex(0xffcf9e);
+        this.dirLight.position.set(38, 60, 28);
         this.hemiLight.color.setHex(0xffbe88);
         this.hemiLight.groundColor.setHex(0x2b1c15);
         this.baseHemiIntensity = 0.78;
@@ -2268,6 +2369,8 @@
 
       if (cfg.id === 'kosmos') {
         this.map = new Quake.MapKosmos(this.scene, this.tex);
+      } else if (cfg.id === 'las' && Quake.MapLas) {
+        this.map = new Quake.MapLas(this.scene, this.tex);
       } else if (cfg.id === 'huta' && Quake.MapHuta) {
         this.map = new Quake.MapHuta(this.scene, this.tex);
       } else if (cfg.id === 'metro' && Quake.MapMetro) {
@@ -2353,6 +2456,12 @@
         optH.value = 'huta';
         optH.textContent = 'Huta / Elektrociepłownia (Komin + Kanały + Suwnica)';
         mapSel.appendChild(optH);
+      }
+      if (mapSel && Quake.MapLas && !mapSel.querySelector('option[value="las"]')) {
+        const optL = document.createElement('option');
+        optL.value = 'las';
+        optL.textContent = 'Prastary Las — Złota Polana (GLSL Ultra + Chatka)';
+        mapSel.appendChild(optL);
       }
       if (mapSel && Quake.CONFIG.MAPS[this.currentMapId]) {
         mapSel.value = this.currentMapId;
@@ -4361,6 +4470,7 @@
       await window.Quake._threeReady;
       await loadOptionalModule('js/world/map-metro.js', () => Boolean(window.Quake.MapMetro));
       await loadOptionalModule('js/world/map-huta.js', () => Boolean(window.Quake.MapHuta));
+      await loadOptionalModule('js/world/map-las.js', () => Boolean(window.Quake.MapLas));
       await loadOptionalModule('js/gameplay/bots.js', () => Boolean(window.Quake.BotManager));
       await loadOptionalModule('js/gameplay/progression.js', () => Boolean(window.Quake.ProgressionManager));
       window.Quake.game = new Game();
