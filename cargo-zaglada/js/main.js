@@ -2819,7 +2819,9 @@
           return;
         }
 
-        if (e.code === 'Space' && this.isPlaying && !this.paused) {
+        if (!this.isPlaying || this.paused || this.roundOver || this.perkChoosing) return;
+
+        if (e.code === 'Space') {
           e.preventDefault();
           // Perk: Podwójny Skok w powietrzu (tylko przy świeżym wciśnięciu Spacji)
           if (!e.repeat && this.player.alive && !this.player.grounded && this.player.airJumpsLeft > 0) {
@@ -2831,13 +2833,13 @@
             if (this.weapons) this.weapons.fovKick = Math.max(this.weapons.fovKick, 2.2);
           }
         }
-        if (e.code === 'KeyF' && !e.repeat && this.isPlaying && !this.paused) {
+        if (e.code === 'KeyF' && !e.repeat) {
           this._toggleFlashlight();
         }
-        if ((e.code === 'KeyQ' || e.code === 'KeyE') && !e.repeat && this.isPlaying && !this.paused && this.player.alive) {
+        if ((e.code === 'KeyQ' || e.code === 'KeyE') && !e.repeat && this.player.alive) {
           this._triggerDash();
         }
-        if (e.code === 'KeyV' && !e.repeat && this.isPlaying && !this.paused) {
+        if (e.code === 'KeyV' && !e.repeat) {
           this._toggleThirdPerson();
         }
         if (['Digit1', 'Digit2', 'Digit3', 'Digit4', 'Digit5'].includes(e.code)) {
@@ -2845,7 +2847,7 @@
           this.weapons.selectWeapon(slot);
           this._updateWeaponUI();
         }
-        if (e.code === 'Tab' && this.isPlaying) {
+        if (e.code === 'Tab') {
           e.preventDefault();
           document.getElementById('scoreboard').classList.remove('hidden');
         }
@@ -2859,7 +2861,7 @@
       });
 
       document.addEventListener('wheel', (e) => {
-        if (!this.isPlaying || this.paused) return;
+        if (!this.isPlaying || this.paused || this.roundOver || this.perkChoosing) return;
         let next = this.weapons.currentSlot + (e.deltaY > 0 ? 1 : -1);
         if (next > 5) next = 1;
         if (next < 1) next = 5;
@@ -2870,11 +2872,13 @@
       this.canvas.addEventListener('contextmenu', (e) => e.preventDefault());
 
       document.addEventListener('mousedown', (e) => {
-        if (!this.isPlaying || this.paused) return;
+        // NIGDY nie blokuj kursora ani nie strzelaj, gdy otwarte jest okno końca gry, wybór perków lub kliknięto przycisk/overlay UI!
+        if (!this.isPlaying || this.paused || this.roundOver || this.perkChoosing) return;
+        if (e.target !== this.canvas) return;
         if (e.button === 0) {
           this.mouseDown = true;
           if (document.pointerLockElement !== this.canvas) {
-            this.canvas.requestPointerLock();
+            this._requestPointerLockSafe();
           }
         } else if (e.button === 2 && this.player.alive) {
           this.rightMouseDown = true;
@@ -2906,7 +2910,7 @@
       });
 
       document.addEventListener('mousemove', (e) => {
-        if (document.pointerLockElement !== this.canvas || !this.isPlaying || this.paused) return;
+        if (document.pointerLockElement !== this.canvas || !this.isPlaying || this.paused || this.roundOver || this.perkChoosing) return;
         const zoomScale = (this.weapons && this.weapons.zoomFactor) ? (1 - this.weapons.zoomFactor * 0.55) : 1.0;
         const factor = 0.0022 * this.sensitivity * zoomScale;
         this.player.yaw -= e.movementX * factor;
@@ -2970,7 +2974,14 @@
       document.getElementById('btn-victory-menu').addEventListener('click', () => {
         document.getElementById('victory-overlay').classList.add('hidden');
         document.getElementById('main-menu').classList.remove('hidden');
+        const btnResume = document.getElementById('btn-resume');
+        if (btnResume) btnResume.classList.add('hidden');
         this.isPlaying = false;
+        this.paused = false;
+        this.roundOver = false;
+        this.perkChoosing = false;
+        this.mouseDown = false;
+        this.rightMouseDown = false;
       });
     }
 
@@ -3235,21 +3246,31 @@
       };
     }
 
+    _requestPointerLockSafe() {
+      if (!this.canvas || !this.canvas.requestPointerLock) return;
+      try {
+        const p = this.canvas.requestPointerLock();
+        if (p && typeof p.catch === 'function') p.catch(() => {});
+      } catch (e) {}
+    }
+
     _enterArena() {
       this.isPlaying = true;
       this.paused = false;
+      this.roundOver = false;
+      this.perkChoosing = false;
       document.getElementById('main-menu').classList.add('hidden');
       document.getElementById('victory-overlay').classList.add('hidden');
       document.getElementById('hud').classList.remove('hidden');
       document.getElementById('crosshair').classList.remove('hidden');
-      this.canvas.requestPointerLock();
+      this._requestPointerLockSafe();
       this._updateHUD();
     }
 
     _resumeGame() {
       this.paused = false;
       document.getElementById('main-menu').classList.add('hidden');
-      this.canvas.requestPointerLock();
+      this._requestPointerLockSafe();
     }
 
     _clearRemotePlayers() {
@@ -3559,23 +3580,28 @@
     _showVictory(winnerNick, score) {
       this.roundOver = true;
       this.mouseDown = false;
+      this.rightMouseDown = false;
+      if (this.weapons && this.weapons.setZoom) this.weapons.setZoom(false);
       if (document.pointerLockElement === this.canvas) {
         document.exitPointerLock();
       }
       document.getElementById('victory-title').textContent = `ZWYCIĘZCA: ${winnerNick.toUpperCase()}`;
-      document.getElementById('victory-stats').textContent =
-        `Osiągnięto limit ${score} Punktów w Turnieju "${this.network.roomName}".`;
+      document.getElementById('victory-stats').textContent = this.mode === 'skirmish'
+        ? `Osiągnięto limit ${score} Punktów w trybie Skirmish (Boty AI).`
+        : `Osiągnięto limit ${score} Punktów w Turnieju "${this.network.roomName}".`;
       document.getElementById('victory-overlay').classList.remove('hidden');
     }
 
     _handleRematch() {
       this.roundOver = false;
+      this.paused = false;
+      this.perkChoosing = false;
       this.player.score = 0;
       this.player.deaths = 0;
       this._respawnPlayer();
       document.getElementById('victory-overlay').classList.add('hidden');
       this._announce('NOWA RUNDA TURNIEJU!');
-      this.canvas.requestPointerLock();
+      this._requestPointerLockSafe();
     }
 
     _updateWeaponUI() {
@@ -3781,6 +3807,8 @@
               if (this.progression && this.progression.options.perksEnabled) {
                 this.perkChoosing = true;
                 this.mouseDown = false;
+                this.rightMouseDown = false;
+                if (this.weapons && this.weapons.setZoom) this.weapons.setZoom(false);
                 if (document.pointerLockElement === this.canvas) {
                   document.exitPointerLock();
                 }
@@ -3800,8 +3828,8 @@
                   }
                   this.enemies.spawnWave(nextWave);
                   this._announce(`FALA ${nextWave} NADCHODZI!`);
-                  if (this.isPlaying && !this.paused) {
-                    this.canvas.requestPointerLock();
+                  if (this.isPlaying && !this.paused && !this.roundOver) {
+                    this._requestPointerLockSafe();
                   }
                 });
                 if (!opened) {

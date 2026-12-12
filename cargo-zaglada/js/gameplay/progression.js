@@ -575,7 +575,11 @@
       overlay.classList.add('open');
 
       overlay.querySelectorAll('.cz-perk-card').forEach((card) => {
-        card.addEventListener('click', () => {
+        card.addEventListener('mousedown', (ev) => {
+          ev.stopPropagation();
+        });
+        card.addEventListener('click', (ev) => {
+          ev.stopPropagation();
           const i = Number(card.dataset.idx);
           this.choosePerkIndex(i);
         });
