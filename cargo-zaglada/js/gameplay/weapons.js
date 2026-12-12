@@ -1762,6 +1762,88 @@
           continue;
         }
 
+        // Dokładna kolizja strzałów z pionowym cylindrem (pnie drzew, słupy, pale mostu — zero niewidzialnych narożników!)
+        if (c.shape === 'cylinder') {
+          const ox = origin.x - c.cx;
+          const oz = origin.z - c.cz;
+          const r = c.radius;
+          const a = dir.x * dir.x + dir.z * dir.z;
+          let tCyl = Infinity;
+          let nCyl = null;
+          if (a > 1e-8) {
+            const b = ox * dir.x + oz * dir.z;
+            const cc = ox * ox + oz * oz - r * r;
+            const disc = b * b - a * cc;
+            if (disc >= 0) {
+              const sq = Math.sqrt(disc);
+              let tHit = (-b - sq) / a;
+              if (tHit < 0.05) tHit = (-b + sq) / a;
+              if (tHit >= 0.05 && tHit < closestT) {
+                const hy = origin.y + dir.y * tHit;
+                if (hy >= c.minY && hy <= c.maxY) {
+                  tCyl = tHit;
+                  const hx = origin.x + dir.x * tHit - c.cx;
+                  const hz = origin.z + dir.z * tHit - c.cz;
+                  const len = Math.hypot(hx, hz) || 1;
+                  nCyl = new THREE.Vector3(hx / len, 0, hz / len);
+                }
+              }
+            }
+          }
+          // Sprawdzenie górnej i dolnej podstawy cylindra (np. strzał z góry w pieniek)
+          if (Math.abs(dir.y) > 1e-6) {
+            for (const capY of [c.maxY, c.minY]) {
+              const tCap = (capY - origin.y) / dir.y;
+              if (tCap >= 0.05 && tCap < Math.min(closestT, tCyl)) {
+                const hx = origin.x + dir.x * tCap - c.cx;
+                const hz = origin.z + dir.z * tCap - c.cz;
+                if (hx * hx + hz * hz <= r * r) {
+                  tCyl = tCap;
+                  nCyl = new THREE.Vector3(0, capY === c.maxY ? 1 : -1, 0);
+                }
+              }
+            }
+          }
+          if (nCyl && tCyl < closestT) {
+            closestT = tCyl;
+            hitNormal = nCyl;
+          }
+          continue;
+        }
+
+        // Dokładna kolizja strzałów z elipsoidą (głazy, skały — pociski przelatują tuż nad zaokrąglonym zboczem!)
+        if (c.shape === 'ellipsoid') {
+          const ox = (origin.x - c.cx) / c.rx;
+          const oy = (origin.y - c.cy) / c.ry;
+          const oz = (origin.z - c.cz) / c.rz;
+          const dx = dir.x / c.rx;
+          const dy = dir.y / c.ry;
+          const dz = dir.z / c.rz;
+          const a = dx * dx + dy * dy + dz * dz;
+          const b = ox * dx + oy * dy + oz * dz;
+          const cc = ox * ox + oy * oy + oz * oz - 1.0;
+          const disc = b * b - a * cc;
+          if (disc >= 0) {
+            const sq = Math.sqrt(disc);
+            let tHit = (-b - sq) / a;
+            if (tHit < 0.05) tHit = (-b + sq) / a;
+            if (tHit >= 0.05 && tHit < closestT) {
+              const hx = origin.x + dir.x * tHit;
+              const hy = origin.y + dir.y * tHit;
+              const hz = origin.z + dir.z * tHit;
+              if (hy >= c.minY - 0.05) {
+                closestT = tHit;
+                hitNormal = new THREE.Vector3(
+                  (hx - c.cx) / (c.rx * c.rx),
+                  (hy - c.cy) / (c.ry * c.ry),
+                  (hz - c.cz) / (c.rz * c.rz)
+                ).normalize();
+              }
+            }
+          }
+          continue;
+        }
+
         const t1 = (c.minX - origin.x) * invX;
         const t2 = (c.maxX - origin.x) * invX;
         const t3 = (c.minY - origin.y) * invY;

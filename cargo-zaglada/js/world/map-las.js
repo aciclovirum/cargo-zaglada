@@ -421,18 +421,20 @@
       this._buildGpuFireflies();
 
       // =========================================================
-      // 8. SKOCZNIE LEŚNE (ZWERYFIKOWANE 3D), BECZKI TNT I BONUSY 3D
+      // 8. SKOCZNIE LEŚNE (6 SZT., 100% ZWERYFIKOWANE 3D — ZERO UDERZEŃ W DACHY I DRZEWA!)
       // =========================================================
-      // 1) Skocznia na omszałym pniu przed chatką -> DACH CHATKI (Y = 7.8)!
-      this._addJumpPad( 10.5, 0.08, -12.0, 22.8, -11.5,  3.5, '#ffaa28', '#ffe488');
-      // 2) Skocznia na brzegu rzeki -> Ambona Leśniczego (+7.5 m)!
+      // 1) Pomarańczowa (Przed werandą chatki E -> kalenica DACHU CHATKI Y = 8.4!)
+      this._addJumpPad( 12.0, 0.08,  -5.0, 24.8, -12.8,  0.0, '#ffaa28', '#ffe488');
+      // 2) Niebieska (Za chatką W -> kalenica DACHU CHATKI od zachodu!)
+      this._addJumpPad(-24.5, 0.08,  -5.0, 24.8,  10.5,  0.0, '#38d4ff', '#99ecff');
+      // 3) Niebieska (Wschodni brzeg rzeki -> platforma AMBONY LEŚNICZEGO +7.5 m!)
       this._addJumpPad( 36.0, 0.08,  36.0, 20.6,  10.8,  0.0, '#38d4ff', '#99ecff');
-      // 3) Skocznia pod klifem wschodnim -> Szczyt Skalnego Klifu (+8.5 m)!
-      this._addJumpPad( 44.0, 0.08, -46.0, 24.5, -10.5, -8.5, '#38d4ff', '#99ecff');
-      // 4) Skocznia z Kamiennego Kręgu -> Centralna polana przed chatką!
-      this._addJumpPad(-22.0, 0.08, -28.0, 17.5,  14.5, 11.0, '#a84dff', '#e0aaff');
-      // 5) Skocznia ze szczytu Skalnego Klifu -> daleki przelot nad jeziorem i chatką!
-      this._addJumpPad( 22.0, 8.58, -53.5, 13.5, -14.0, 22.0, '#ffaa28', '#ffe488');
+      // 4) Niebieska (Podnóże klifu NE -> SZCZYT SKALNEGO KLIFU +8.5 m!)
+      this._addJumpPad( 44.0, 0.08, -46.0, 24.8, -11.2, -9.2, '#38d4ff', '#99ecff');
+      // 5) Fioletowa (Kamienny Krąg NW -> otwarta polana północna przed mostem i jeziorem!)
+      this._addJumpPad(-21.5, 0.08, -29.5, 18.2,  16.5,  3.5, '#a84dff', '#e0aaff');
+      // 6) Pomarańczowa (NA SOLIDNYM SZCZYCIE KLIFU Z=-57.5, Y=8.5 -> daleki lot nad jeziorkiem na polanę!)
+      this._addJumpPad( 22.0, 8.58, -57.5, 14.5,  -7.5, 19.5, '#ffaa28', '#ffe488');
 
       // Beczki TNT (12 szt. strategicznie przy chatce, moście, ruinach i obozowisku)
       const barrelCoords = [
@@ -668,14 +670,21 @@
       // Tylna ściana groty i strop klifu (Y = 5.5..8.5 -> szczyt klifu na Y = 8.5!)
       this._addBox(22.0, 4.25, -70.5, 10.0, 8.5,  3.2, this.matMossStone, 4.0);
       this._addBox(22.0, 7.00, -62.0,  9.0, 3.0, 14.0, this.matMossStone, 4.0);
-      // Naturalne stopnie/skały maskujące krawędzie klifu (nieregularne głazy)
+      // Naturalne skały maskujące krawędzie klifu z pełną kolizją elipsoidalną (bez blokowania wejścia do groty X=18.2..25.8!)
       for (const [rx, ry, rz, rad] of [
-        [4.5, 3.5, -56.0, 3.6], [16.5, 2.2, -55.0, 2.6], [27.5, 2.2, -55.0, 2.6],
-        [39.5, 3.8, -56.5, 3.8], [13.0, 8.2, -57.0, 2.4], [31.0, 8.2, -57.0, 2.4]
+        [4.5, 3.5, -56.0, 3.4], [15.2, 2.1, -55.2, 2.3], [28.8, 2.1, -55.2, 2.3],
+        [39.5, 3.8, -56.5, 3.4], [13.0, 8.2, -58.5, 2.2], [31.0, 8.2, -58.5, 2.2]
       ]) {
         const bld = new THREE.Mesh(new THREE.DodecahedronGeometry(rad, 1), this.matMossStone);
-        bld.position.set(rx, ry, rz); bld.scale.set(1.2, 0.9, 1.0); bld.castShadow = true;
+        bld.position.set(rx, ry, rz); bld.scale.set(1.15, 0.88, 0.98); bld.castShadow = true;
         this.group.add(bld);
+        const erx = rad * 1.05, ery = rad * 0.80, erz = rad * 0.90;
+        this.colliders.push({
+          minX: rx - erx * 0.78, maxX: rx + erx * 0.78,
+          minY: Math.max(-1.0, ry - ery), maxY: ry + ery * 0.88,
+          minZ: rz - erz * 0.78, maxZ: rz + erz * 0.78,
+          isRamp: false, shape: 'ellipsoid', cx: rx, cy: ry, cz: rz, rx: erx, ry: ery, rz: erz
+        });
       }
 
       // Świecące kryształy / bioluminescencyjne grzyby wewnątrz sekretnej groty za wodospadem!
@@ -886,6 +895,11 @@
         const post = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.18, 4.1, 8), this.matLog);
         post.position.set(6.0, flY + 2.05, pz); post.castShadow = true;
         this.group.add(post);
+        this.colliders.push({
+          minX: 6.0 - 0.17, maxX: 6.0 + 0.17, minY: flY, maxY: flY + 4.1,
+          minZ: pz - 0.17, maxZ: pz + 0.17,
+          isRamp: false, shape: 'cylinder', cx: 6.0, cz: pz, radius: 0.18
+        });
       }
       this._addBox(6.0, flY + 0.48, -10.3, 0.18, 0.90, 5.6, this.matLog, 2.0);
       this._addBox(6.0, flY + 0.48,   0.3, 0.18, 0.90, 5.6, this.matLog, 2.0);
@@ -1007,6 +1021,10 @@
           this.group.add(m);
         }
       }
+      this.colliders.push({
+        minX: x - w / 2 + 0.05, maxX: x + w / 2 - 0.35, minY: y, maxY: y + 1.05,
+        minZ: z - 0.36, maxZ: z + 0.36, isRamp: false
+      });
     }
 
     _addChoppingBlock(x, y, z) {
@@ -1018,7 +1036,7 @@
       const head = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.18, 0.05), this.matIron);
       head.position.set(x + 0.04, y + 0.74, z); head.rotation.z = -0.25;
       this.group.add(stump, handle, head);
-      this.colliders.push({ minX: x - 0.5, maxX: x + 0.5, minY: y, maxY: y + 0.75, minZ: z - 0.5, maxZ: z + 0.5, isRamp: false });
+      this.colliders.push({ minX: x - 0.42, maxX: x + 0.42, minY: y, maxY: y + 0.74, minZ: z - 0.42, maxZ: z + 0.42, isRamp: false, shape: 'cylinder', cx: x, cz: z, radius: 0.48 });
     }
 
     // =========================================================
@@ -1036,6 +1054,11 @@
           const pile = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.20, 2.7, 8), this.matBark);
           pile.position.set(px, 0.35, bz); pile.castShadow = true;
           this.group.add(pile);
+          this.colliders.push({
+            minX: px - 0.18, maxX: px + 0.18, minY: -0.95, maxY: 1.70,
+            minZ: bz - 0.18, maxZ: bz + 0.18,
+            isRamp: false, shape: 'cylinder', cx: px, cz: bz, radius: 0.20
+          });
         }
       }
 
@@ -1077,6 +1100,12 @@
         this.group.add(st);
       }
       this._addShaderFire(fx, 0.05, fz, 1.35);
+      // Solidna kolizja kamiennego kręgu i polan ogniska (niski próg, nie blokuje strzałów nad płomieniem!)
+      this.colliders.push({
+        minX: fx - 1.12, maxX: fx + 1.12, minY: 0.0, maxY: 0.44,
+        minZ: fz - 1.12, maxZ: fz + 1.12,
+        isRamp: false, shape: 'cylinder', cx: fx, cz: fz, radius: 1.28
+      });
       // 2 okrągłe pnie do siedzenia przy ognisku
       this._addBox(fx - 2.6, 0.26, fz + 0.4, 0.65, 0.52, 3.2, this.matLog, 2.0);
       this._addBox(fx + 0.4, 0.26, fz + 2.8, 3.2, 0.52, 0.65, this.matLog, 2.0);
@@ -1101,6 +1130,21 @@
         const cl = new THREE.Mesh(cargoGeo, this.matBark); cl.position.set(cxW, dy, czW + dz); cl.castShadow = true;
         this.group.add(cl);
       }
+      // Dokładne kolidery obu warstw bali na wozie + podwozia z kołami (nie można przejść przez ładunek!)
+      this.colliders.push({
+        minX: cxW - 2.90, maxX: cxW + 2.90, minY: 1.12, maxY: 1.66,
+        minZ: czW - 0.84, maxZ: czW + 0.84, isRamp: false
+      });
+      this.colliders.push({
+        minX: cxW - 2.90, maxX: cxW + 2.90, minY: 1.66, maxY: 2.12,
+        minZ: czW - 0.56, maxZ: czW + 0.56, isRamp: false
+      });
+      for (const sx of [-1.7, 1.7]) {
+        this.colliders.push({
+          minX: cxW + sx - 0.55, maxX: cxW + sx + 0.55, minY: 0.0, maxY: 0.82,
+          minZ: czW - 1.28, maxZ: czW + 1.28, isRamp: false
+        });
+      }
 
       // 7) POWALONE OMSZAŁE PNIE (OSŁONY TAKTYCZNE I NATURALNA KŁADKA PRZEZ RZEKĘ NA POŁUDNIU!)
       this._addBox(22.0, -0.02, 46.0, 14.5, 0.82, 1.15, this.matBark, 3.0); // Naturalny pień przerzucony nad rzeką S!
@@ -1120,21 +1164,21 @@
     // 5. GĘSTY PROCEDURALNY LAS (ŚWIERKI, DĘBY, BRZOZY — INSTANCED MESH + GLSL WIND!)
     // =========================================================
     _isClearForTree(x, z) {
-      // Nie stawiaj drzew w chatce, w rzece, w kamiennym kręgu, w ambonie, na klifie ani na ścieżkach i skoczniach!
-      if (x > -22 && x < 12 && z > -18 && z < 8) return false;       // Chatka + weranda + podwórko
-      if (x > 13 && x < 31 && z > -60 && z < 80) return false;       // Rzeka + brzegi
-      if (x > 5 && x < 40 && z > -68 && z < -30) return false;       // Jeziorko + klif z wodospadem
-      if (x > 7 && x < 37 && z > 19 && z < 41) return false;         // Rozlewisko S
-      if (Math.hypot(x + 28, z + 38) < 12.0) return false;           // Kamienny krąg NW
-      if (Math.hypot(x + 18, z - 18) < 8.5) return false;            // Ognisko drwala
-      if (Math.hypot(x + 26, z - 28) < 6.5) return false;            // Wóz drwala
-      if (x > 40 && x < 56 && z > 28 && z < 56) return false;        // Ambona + rampa
-      if (Math.hypot(x - 8, z - 12) < 5.5) return false;             // Studnia
-      if (Math.hypot(x - 10.5, z + 12) < 4.5) return false;          // Skocznia #1
-      if (Math.hypot(x - 36, z - 36) < 4.5) return false;            // Skocznia #2
-      if (Math.hypot(x - 44, z + 46) < 5.0) return false;            // Skocznia #3
-      if (Math.hypot(x + 22, z + 28) < 4.5) return false;            // Skocznia #4
-      if (Math.abs(z - 2) < 5.5 && x > 6 && x < 40) return false;    // Oś mostu
+      // Nie stawiaj drzew ani skał w chatce, rzece, kręgu, ambonie, klifie ani w korytarzach lotu 6 skoczni!
+      if (x > -27.5 && x < 15.0 && z > -18.5 && z < 8.5) return false; // Chatka + weranda + obie skocznie dachowe (#1 i #2)
+      if (x > 13.0 && x < 31.0 && z > -60.0 && z < 80.0) return false; // Rzeka + brzegi
+      if (x > -3.5 && x < 42.0 && z > -73.0 && z < -28.0) return false;// Jeziorko + klif + rampa na klif + strefa lądowania skoczni #6!
+      if (x > 7.0 && x < 37.0 && z > 19.0 && z < 41.0) return false;   // Rozlewisko S
+      if (Math.hypot(x + 28, z + 38) < 12.2) return false;             // Kamienny krąg NW
+      if (Math.hypot(x + 18, z - 18) < 8.5) return false;              // Ognisko drwala
+      if (Math.hypot(x + 26, z - 28) < 6.5) return false;              // Wóz drwala
+      if (x > 33.5 && x < 56.5 && z > 28.0 && z < 57.0) return false;  // Ambona + rampa + korytarz skoczni #3
+      if (Math.hypot(x - 8, z - 12) < 5.5) return false;               // Studnia
+      if (x > 34.0 && x < 48.0 && z > -55.0 && z < -42.0) return false;// Korytarz skoczni #4 (na klif NE)
+      if (x > -25.0 && x < 10.0 && z > -33.0 && z < -20.0) return false;// Korytarz lotu skoczni #5 (z Kamiennego Kręgu)
+      if (x > 2.0 && x < 18.0 && z > -36.0 && z < -18.0) return false; // Polana północna (lądowisko skoczni #5 i #6!)
+      if (Math.abs(z - 2) < 5.5 && x > 6 && x < 40) return false;      // Oś mostu
+      if (Math.abs(x + 8) < 3.6 && z > 4 && z < 26) return false;      // Ścieżka południowa
       return true;
     }
 
@@ -1206,31 +1250,47 @@
       const birchMat = makeLeafMat('#467326', '#c6b438'); // Złocące się brzozy!
 
       const pines = [], oaks = [], birches = [];
-      // Deterministyczne rozmieszczenie ~145 drzew (pierścień zewnętrzny + kępy w głębi lasu + drzewa na klifie!)
-      for (let i = 0; i < 320; i++) {
-        const x = (this._hash(i, 1, 71) - 0.5) * 150.0;
-        const z = (this._hash(i, 2, 71) - 0.5) * 150.0;
+      const allTrees = [];
+      // 1) Gęsta ściana prastarego boru wzdłuż obwodu mapy (±74..±79 m) — zamyka horyzont zielenią!
+      for (let edge = -76; edge <= 76; edge += 6.2) {
+        for (const [ex, ez] of [[edge, -77.5], [edge, 77.5], [-77.5, edge], [77.5, edge]]) {
+          if (ez < -70 && ex > 12 && ex < 32) continue;
+          if (ez > 70 && ex > 14 && ex < 30) continue;
+          const jx = ex + (this._hash(ex, ez, 83) - 0.5) * 2.4;
+          const jz = ez + (this._hash(ez, ex, 89) - 0.5) * 2.4;
+          const sc = 1.05 + this._hash(ex, ez, 91) * 0.55;
+          const tObj = { x: jx, y: 0, z: jz, sc, rot: this._hash(ex, ez, 97) * 6.28 };
+          pines.push(tObj);
+          allTrees.push(tObj);
+        }
+      }
+
+      // 2) Ponad 240 dodatkowych drzew wewnątrz lasu (łącznie ~340 drzew: świerki, rozłożyste dęby i złote brzozy!)
+      for (let i = 0; i < 1600; i++) {
+        const x = (this._hash(i, 1, 71) - 0.5) * 148.0;
+        const z = (this._hash(i, 2, 71) - 0.5) * 148.0;
         if (!this._isClearForTree(x, z)) continue;
 
-        // Sprawdź minimalny odstęp od innych drzew
         let tooClose = false;
-        const all = pines.concat(oaks, birches);
-        const minGap = (Math.abs(x) > 58 || Math.abs(z) > 58) ? 5.2 : 7.6;
-        for (let j = 0; j < all.length; j++) {
-          if (Math.hypot(x - all[j].x, z - all[j].z) < minGap) { tooClose = true; break; }
+        const outer = (Math.abs(x) > 50 || Math.abs(z) > 50);
+        const minGap = outer ? 4.3 : 5.4;
+        for (let j = 0; j < allTrees.length; j++) {
+          if (Math.hypot(x - allTrees[j].x, z - allTrees[j].z) < minGap) { tooClose = true; break; }
         }
         if (tooClose) continue;
 
         const rType = this._hash(i, 3, 71);
-        const sc = 0.85 + this._hash(i, 4, 71) * 0.65;
-        if (rType < 0.54) pines.push({ x, y: 0, z, sc, rot: this._hash(i, 5, 71) * 6.28 });
-        else if (rType < 0.80) oaks.push({ x, y: 0, z, sc, rot: this._hash(i, 5, 71) * 6.28 });
-        else birches.push({ x, y: 0, z, sc, rot: this._hash(i, 5, 71) * 6.28 });
-        if (all.length >= 145) break;
+        const sc = 0.80 + this._hash(i, 4, 71) * 0.68;
+        const tObj = { x, y: 0, z, sc, rot: this._hash(i, 5, 71) * 6.28 };
+        if (rType < 0.52) pines.push(tObj);
+        else if (rType < 0.78) oaks.push(tObj);
+        else birches.push(tObj);
+        allTrees.push(tObj);
+        if (allTrees.length >= 345) break;
       }
 
-      // Kilka malowniczych sosen na samym szczycie Skalnego Klifu (Y = 8.5)!
-      for (const [px, pz, sc] of [[10.0, -64.0, 0.9], [36.0, -64.5, 1.0], [16.0, -67.5, 0.85], [31.0, -68.0, 0.95]]) {
+      // Kilka malowniczych sosen na tylnym skraju Skalnego Klifu (Y = 8.5, poza strefą skoczni #6!)
+      for (const [px, pz, sc] of [[8.5, -66.5, 0.9], [36.5, -66.5, 1.0], [15.0, -69.0, 0.85], [31.0, -69.0, 0.95]]) {
         pines.push({ x: px, y: 8.5, z: pz, sc, rot: px });
       }
 
@@ -1262,11 +1322,13 @@
             pCrownIM.setMatrixAt(idx * 4 + tier, dummy.matrix);
           }
 
-          // Kolider pnia drzewa (swobodne omijanie i strzelanina między pniami!)
-          const rCol = 0.44 * tr.sc;
+          // Dokładny kolider cylindryczny pnia (strzały przelatują tuż przy korze — zero niewidzialnych rogów!)
+          const rVis = 0.36 * tr.sc;
+          const rBox = 0.31 * tr.sc;
           this.colliders.push({
-            minX: tr.x - rCol, maxX: tr.x + rCol, minY: tr.y, maxY: tr.y + 6.5 * tr.sc,
-            minZ: tr.z - rCol, maxZ: tr.z + rCol, isRamp: false
+            minX: tr.x - rBox, maxX: tr.x + rBox, minY: tr.y, maxY: tr.y + 6.8 * tr.sc,
+            minZ: tr.z - rBox, maxZ: tr.z + rBox,
+            isRamp: false, shape: 'cylinder', cx: tr.x, cz: tr.z, radius: rVis
           });
         });
         this.group.add(pTrunkIM, pCrownIM);
@@ -1299,10 +1361,12 @@
             oFoliageIM.setMatrixAt(idx * 4 + k, dummy.matrix);
           });
 
-          const rCol = 0.62 * tr.sc;
+          const rVis = 0.58 * tr.sc;
+          const rBox = 0.48 * tr.sc;
           this.colliders.push({
-            minX: tr.x - rCol, maxX: tr.x + rCol, minY: tr.y, maxY: tr.y + 5.8 * tr.sc,
-            minZ: tr.z - rCol, maxZ: tr.z + rCol, isRamp: false
+            minX: tr.x - rBox, maxX: tr.x + rBox, minY: tr.y, maxY: tr.y + 5.8 * tr.sc,
+            minZ: tr.z - rBox, maxZ: tr.z + rBox,
+            isRamp: false, shape: 'cylinder', cx: tr.x, cz: tr.z, radius: rVis
           });
         });
         this.group.add(oTrunkIM, oFoliageIM);
@@ -1334,31 +1398,42 @@
             bLeafIM.setMatrixAt(idx * 3 + k, dummy.matrix);
           });
 
-          const rCol = 0.32 * tr.sc;
+          const rVis = 0.24 * tr.sc;
+          const rBox = 0.21 * tr.sc;
           this.colliders.push({
-            minX: tr.x - rCol, maxX: tr.x + rCol, minY: tr.y, maxY: tr.y + 6.5 * tr.sc,
-            minZ: tr.z - rCol, maxZ: tr.z + rCol, isRamp: false
+            minX: tr.x - rBox, maxX: tr.x + rBox, minY: tr.y, maxY: tr.y + 6.8 * tr.sc,
+            minZ: tr.z - rBox, maxZ: tr.z + rBox,
+            isRamp: false, shape: 'cylinder', cx: tr.x, cz: tr.z, radius: rVis
           });
         });
         this.group.add(bTrunkIM, bLeafIM);
       }
 
-      // D) OMSZAŁE GŁAZY NARZUTOWE I MUCHOMORY / GRZYBY ROZSIANE PO LESIE!
+      // D) OMSZAŁE GŁAZY NARZUTOWE Z DOKŁADNĄ KOLIZJĄ ELIPSOIDALNĄ (POCISKI PRZELATUJĄ TUŻ NAD SKAŁĄ!)
       const rockGeo = new THREE.DodecahedronGeometry(1.0, 1);
-      for (let i = 0; i < 28; i++) {
+      for (let i = 0; i < 36; i++) {
         const rx = (this._hash(i, 1, 93) - 0.5) * 136.0;
         const rz = (this._hash(i, 2, 93) - 0.5) * 136.0;
         if (!this._isClearForTree(rx, rz)) continue;
-        const rad = 1.2 + this._hash(i, 3, 93) * 1.9;
+        // Nie nakładaj głazów na pnie drzew
+        let nearTree = false;
+        for (let j = 0; j < allTrees.length; j++) {
+          if (Math.hypot(rx - allTrees[j].x, rz - allTrees[j].z) < 3.4) { nearTree = true; break; }
+        }
+        if (nearTree) continue;
+        const rad = 1.15 + this._hash(i, 3, 93) * 1.65;
+        const ry = rad * 0.38;
+        const erx = rad * 1.12, ery = rad * 0.72, erz = rad * 0.92;
         const rock = new THREE.Mesh(rockGeo, this.matMossStone);
-        rock.position.set(rx, rad * 0.42, rz);
-        rock.scale.set(rad * 1.25, rad * 0.78, rad);
-        rock.rotation.set(this._hash(i, 4, 93), this._hash(i, 5, 93), 0);
+        rock.position.set(rx, ry, rz);
+        rock.scale.set(erx * 1.04, ery * 1.04, erz * 1.04);
+        rock.rotation.set(0, this._hash(i, 5, 93) * 6.28, 0);
         rock.castShadow = true; rock.receiveShadow = true;
         this.group.add(rock);
         this.colliders.push({
-          minX: rx - rad * 0.95, maxX: rx + rad * 0.95, minY: 0, maxY: rad * 0.95,
-          minZ: rz - rad * 0.85, maxZ: rz + rad * 0.85, isRamp: false
+          minX: rx - erx * 0.76, maxX: rx + erx * 0.76, minY: 0, maxY: ry + ery * 0.82,
+          minZ: rz - erz * 0.76, maxZ: rz + erz * 0.76,
+          isRamp: false, shape: 'ellipsoid', cx: rx, cy: ry, cz: rz, rx: erx, ry: ery, rz: erz
         });
       }
     }
@@ -1668,7 +1743,7 @@
       this.destructibles.push({
         kind: 'glass', alive: true, hp: 18,
         pos: new THREE.Vector3(x, y, z),
-        radius: Math.max(0.85, Math.max(w, h, d) * 0.45),
+        radius: Math.max(0.35, Math.min(w, h, d) * 0.65),
         hitBox: {
           minX: x - Math.max(0.22, w / 2), maxX: x + Math.max(0.22, w / 2),
           minY: y - h / 2, maxY: y + h / 2,
@@ -1688,7 +1763,8 @@
       this.group.add(light);
       this.destructibles.push({
         kind: 'lamp', alive: true, hp: 10,
-        pos: new THREE.Vector3(x, y, z), radius: 0.75,
+        pos: new THREE.Vector3(x, y, z), radius: 0.24,
+        hitBox: { minX: x - 0.22, maxX: x + 0.22, minY: y - 0.22, maxY: y + 0.26, minZ: z - 0.22, maxZ: z + 0.22 },
         light, bulbMesh: bulb, baseIntensity: intensity
       });
     }
@@ -1834,6 +1910,13 @@
       const light = new THREE.PointLight(colorHex, 2.2, 20);
       light.position.set(x, y + 1.9, z);
       this.group.add(gate, portal, light);
+      for (const sx of [-1.62, 1.62]) {
+        this.colliders.push({
+          minX: x + sx - 0.28, maxX: x + sx + 0.28, minY: y, maxY: y + 3.2,
+          minZ: z - 0.28, maxZ: z + 0.28,
+          isRamp: false, shape: 'cylinder', cx: x + sx, cz: z, radius: 0.30
+        });
+      }
       this.teleporters.push({ x, y, z, radius: 1.65, dest, portal });
     }
 
