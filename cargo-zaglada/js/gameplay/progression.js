@@ -132,7 +132,8 @@
     twierdza: 'Twierdza',
     kosmos: 'Kosmos',
     blokowisko: 'Osiedle Beton',
-    metro: "Stacja Metra '96"
+    metro: "Stacja Metra '96",
+    huta: 'Huta / Elektrociepłownia'
   };
 
   const STORAGE_KEY = 'cargo_zaglada_profile_v1';
@@ -183,7 +184,8 @@
           twierdza: mkRec(),
           kosmos: mkRec(),
           blokowisko: mkRec(),
-          metro: mkRec()
+          metro: mkRec(),
+          huta: mkRec()
         },
         unlockedSkins: ['cnc']
       };

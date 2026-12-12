@@ -840,6 +840,8 @@
       this.projectiles = [];
       this.corpses = [];
       this.time = 0;
+      this.difficulty = 'normal';
+      this.diffMods = { acc: 1.0, speed: 1.0, damage: 1.0, cooldown: 1.0 };
 
       this.profiles = [
         { id: 'bot_viper',    nick: 'Viper',    color: '#38d4ff', fav: 'rail',    speed: 7.8, acc: 0.72 },
@@ -848,6 +850,18 @@
         { id: 'bot_sarge',    nick: 'Sarge',    color: '#e63946', fav: 'shotgun', speed: 7.4, acc: 0.70 },
         { id: 'bot_anarki',   nick: 'Anarki',   color: '#c77dff', fav: 'mg',      speed: 8.6, acc: 0.64 }
       ];
+    }
+
+    setDifficulty(level = 'normal') {
+      const lvl = (level === 'easy' || level === 'nightmare') ? level : 'normal';
+      this.difficulty = lvl;
+      if (lvl === 'easy') {
+        this.diffMods = { acc: 0.68, speed: 0.88, damage: 0.72, cooldown: 1.32 };
+      } else if (lvl === 'nightmare') {
+        this.diffMods = { acc: 1.24, speed: 1.15, damage: 1.35, cooldown: 0.76 };
+      } else {
+        this.diffMods = { acc: 1.0, speed: 1.0, damage: 1.0, cooldown: 1.0 };
+      }
     }
 
     clear() {
@@ -1071,7 +1085,9 @@
       const dist = dir.length() || 1;
       dir.divideScalar(dist);
 
-      const dmgMult = bot.quadTimer > 0 ? 4 : 1;
+      const dm = this.diffMods || { acc: 1.0, speed: 1.0, damage: 1.0, cooldown: 1.0 };
+      const effAcc = THREE.MathUtils.clamp(bot.prof.acc * dm.acc, 0.22, 0.94);
+      const dmgMult = (bot.quadTimer > 0 ? 4 : 1) * dm.damage;
 
       // Wybór i FIZYCZNA PODMIANA widocznej broni 3D w rękach bota!
       let weapon = 'mg';
@@ -1088,18 +1104,18 @@
       }
 
       if (weapon === 'rail') {
-        bot.fireCooldown = 1.65;
-        const spread = (1 - bot.prof.acc) * 0.08;
+        bot.fireCooldown = 1.65 * dm.cooldown;
+        const spread = (1 - effAcc) * 0.08;
         const sd = dir.clone().add(new THREE.Vector3((Math.random() - 0.5) * spread, (Math.random() - 0.5) * spread, (Math.random() - 0.5) * spread)).normalize();
         const end = origin.clone().addScaledVector(sd, Math.min(dist + 4, 65));
         if (this.particles && this.particles.spawnBeam) {
           this.particles.spawnBeam(origin, end, bot.quadTimer > 0 ? 0xc77dff : 0x44f0ff, 0.065, 0.35);
         }
-        if (Math.random() < bot.prof.acc * 0.68) {
+        if (Math.random() < effAcc * 0.68) {
           this._applyBotHit(bot, targetObj, isTargetPlayer, 45 * dmgMult, 'Railgun', callbacks);
         }
       } else if (weapon === 'rocket') {
-        bot.fireCooldown = 1.25;
+        bot.fireCooldown = 1.25 * dm.cooldown;
         const mesh = new THREE.Mesh(
           new THREE.SphereGeometry(0.18, 8, 6),
           new THREE.MeshBasicMaterial({ color: 0xff6622 })
@@ -1112,23 +1128,23 @@
           damage: 42 * dmgMult, splash: 4.8, color: 0xff5511, life: 3.0
         });
       } else if (weapon === 'shotgun') {
-        bot.fireCooldown = 0.95;
+        bot.fireCooldown = 0.95 * dm.cooldown;
         for (let p = 0; p < 4; p++) {
           const sd = dir.clone().add(new THREE.Vector3((Math.random() - 0.5) * 0.14, (Math.random() - 0.5) * 0.12, (Math.random() - 0.5) * 0.14)).normalize();
           if (this.particles && this.particles.spawnBeam) {
             this.particles.spawnBeam(origin, origin.clone().addScaledVector(sd, Math.min(dist + 1.5, 16)), 0xffaa33, 0.015, 0.08);
           }
         }
-        if (Math.random() < bot.prof.acc * 0.80) {
+        if (Math.random() < effAcc * 0.80) {
           this._applyBotHit(bot, targetObj, isTargetPlayer, 22 * dmgMult, 'Strzelba', callbacks);
         }
       } else {
-        bot.fireCooldown = 0.24;
+        bot.fireCooldown = 0.24 * dm.cooldown;
         const col = weapon === 'plasma' ? 0x38d4ff : 0xffcc44;
         if (this.particles && this.particles.spawnBeam) {
           this.particles.spawnBeam(origin, origin.clone().addScaledVector(dir, Math.min(dist + 2, 35)), col, weapon === 'plasma' ? 0.032 : 0.018, 0.09);
         }
-        if (Math.random() < bot.prof.acc * 0.58) {
+        if (Math.random() < effAcc * 0.58) {
           this._applyBotHit(bot, targetObj, isTargetPlayer, (weapon === 'plasma' ? 12 : 8) * dmgMult, weapon === 'plasma' ? 'Plazma' : 'Karabin', callbacks);
         }
       }
@@ -1330,8 +1346,9 @@
           mz = bestMoveZ * 0.45 + bestMoveX * b.strafeDir * 0.85;
         }
 
-        b.basePos.x += (mx * b.prof.speed + b.vel.x) * dt;
-        b.basePos.z += (mz * b.prof.speed + b.vel.z) * dt;
+        const bSpd = b.prof.speed * ((this.diffMods && this.diffMods.speed) || 1.0);
+        b.basePos.x += (mx * bSpd + b.vel.x) * dt;
+        b.basePos.z += (mz * bSpd + b.vel.z) * dt;
         b.vel.multiplyScalar(Math.pow(0.08, dt));
 
         this._resolveWallPush(b.basePos, b.radius);

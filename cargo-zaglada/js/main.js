@@ -198,6 +198,24 @@
         hum.start(t);
         this.ambientNodes.push(drone, filt, g, hum, hg);
         this.metroRumbleTimer = 6.0;
+      } else if (mapId === 'huta') {
+        // Huta / Elektrociepłownia: głęboki pomruk turbin 60Hz + daleki szum pieca i pary
+        const furn = this.ctx.createBufferSource();
+        furn.buffer = this.noiseBuf; furn.loop = true;
+        const filt = this.ctx.createBiquadFilter();
+        filt.type = 'lowpass'; filt.frequency.value = 155;
+        const g = this.ctx.createGain(); g.gain.value = 0.28;
+        furn.connect(filt); filt.connect(g); g.connect(this.ambientGain);
+        furn.start(t);
+
+        const turb = this.ctx.createOscillator();
+        turb.type = 'sawtooth'; turb.frequency.value = 60;
+        const tf = this.ctx.createBiquadFilter();
+        tf.type = 'lowpass'; tf.frequency.value = 145;
+        const tg = this.ctx.createGain(); tg.gain.value = 0.08;
+        turb.connect(tf); tf.connect(tg); tg.connect(this.ambientGain);
+        turb.start(t);
+        this.ambientNodes.push(furn, filt, g, turb, tf, tg);
       } else {
         // Kosmos: głęboki rezonans próżni i generatorów stacji
         const osc = this.ctx.createOscillator();
@@ -466,6 +484,12 @@
       this.preloadEffects = (savedPreload === null) ? true : (savedPreload === 'true');
       this._warmupRunning = false;
       this._warmedMaps = new Set();
+      const savedDiff = localStorage.getItem('cargo_difficulty');
+      this.difficulty = (savedDiff === 'easy' || savedDiff === 'nightmare') ? savedDiff : 'normal';
+      const savedQual = localStorage.getItem('cargo_quality');
+      this._savedQuality = (savedQual === 'high' || savedQual === 'medium' || savedQual === 'retro') ? savedQual : 'high';
+      const savedSens = parseFloat(localStorage.getItem('cargo_sens'));
+      this._savedSens = Number.isFinite(savedSens) ? THREE.MathUtils.clamp(savedSens, 0.2, 4.0) : 1.0;
 
       this.scene = new THREE.Scene();
       this.scene.fog = new THREE.FogExp2(0x1f0d09, 0.014);
@@ -526,7 +550,7 @@
       this.bloomPass = null;
       this.postPass = null;
       this.bloomEnabled = true;
-      this.currentQuality = 'high';
+      this.currentQuality = this._savedQuality || 'high';
       this.chromaSpike = 0;
       this.hurtVignette = 0;
       this.crosshairSpread = 0;
@@ -544,7 +568,8 @@
       this.tex = new Quake.TextureFactory();
       this.audio = new ProAudioEngine();
 
-      this.currentMapId = Quake.CONFIG.DEFAULT_MAP;
+      const _savedMap = localStorage.getItem('cargo_map');
+      this.currentMapId = (_savedMap && Quake.CONFIG.MAPS[_savedMap]) ? _savedMap : Quake.CONFIG.DEFAULT_MAP;
       this.skyDome = null;
       this.map = null;
 
@@ -553,6 +578,8 @@
       this.weapons = new Quake.WeaponSystem(this.scene, this.camera, this.physics, this.particles, this.audio);
       this.enemies = new Quake.EnemyManager(this.scene, null, this.physics, this.particles, this.audio);
       this.bots = Quake.BotManager ? new Quake.BotManager(this.scene, null, this.physics, this.particles, this.audio) : null;
+      if (this.enemies && this.enemies.setDifficulty) this.enemies.setDifficulty(this.difficulty);
+      if (this.bots && this.bots.setDifficulty) this.bots.setDifficulty(this.difficulty);
       this.progression = Quake.ProgressionManager ? new Quake.ProgressionManager(this.audio) : null;
       if (this.progression && this.weapons && this.weapons.applySkin) {
         this.weapons.applySkin(this.progression.options.selectedSkin || 'cnc');
@@ -600,9 +627,12 @@
       this.paused = false;
       this.roundOver = false;
 
+      const _savedNick = (localStorage.getItem('cargo_nick') || '').trim();
+      const _savedColor = localStorage.getItem('cargo_color');
+      const _validColor = Quake.CONFIG.ARMOR_COLORS.some((c) => c.hex === _savedColor) ? _savedColor : Quake.CONFIG.ARMOR_COLORS[0].hex;
       this.profile = {
-        nick: 'Ranger',
-        color: Quake.CONFIG.ARMOR_COLORS[0].hex
+        nick: _savedNick || 'Ranger',
+        color: _validColor
       };
 
       this.player = {
@@ -636,7 +666,7 @@
       this.keys = {};
       this.mouseDown = false;
       this.rightMouseDown = false;
-      this.sensitivity = 1.0;
+      this.sensitivity = this._savedSens || 1.0;
       this.netSyncTimer = 0;
 
       this._initUI();
@@ -1503,6 +1533,12 @@
           grad.addColorStop(0.45, '#1e2c3d');
           grad.addColorStop(0.55, '#4c5c6e');
           grad.addColorStop(1.0, '#121820');
+        } else if (skyType === 'huta') {
+          grad.addColorStop(0.0, '#1b1416');
+          grad.addColorStop(0.42, '#4a2b20');
+          grad.addColorStop(0.56, '#c25b22');
+          grad.addColorStop(0.75, '#3b241c');
+          grad.addColorStop(1.0, '#17110e');
         } else if (skyType === 'blokowisko') {
           grad.addColorStop(0.0, '#1c2638');
           grad.addColorStop(0.38, '#3f4f66');
@@ -2197,7 +2233,8 @@
       }
 
       this.bloodDecals = [];
-      this.skyDome = this.tex.createSkyDome(cfg.skyType === 'metro' ? 'blokowisko' : cfg.skyType);
+      const domeType = (cfg.skyType === 'metro' || cfg.skyType === 'huta') ? (cfg.skyType === 'huta' ? 'twierdza' : 'blokowisko') : cfg.skyType;
+      this.skyDome = this.tex.createSkyDome(domeType);
       this.scene.add(this.skyDome);
       this._updateEnvironmentMap(cfg.skyType);
       this.scene.fog = new THREE.FogExp2(cfg.fogColor, cfg.fogDensity);
@@ -2212,6 +2249,11 @@
         this.hemiLight.groundColor.setHex(0x1f252e);
         this.baseHemiIntensity = 0.58;
         this.baseDirIntensity = 0.28;
+      } else if (cfg.skyType === 'huta') {
+        this.hemiLight.color.setHex(0xffbe88);
+        this.hemiLight.groundColor.setHex(0x2b1c15);
+        this.baseHemiIntensity = 0.78;
+        this.baseDirIntensity = 0.68;
       } else if (cfg.skyType === 'blokowisko') {
         this.hemiLight.color.setHex(0x88a4cc);
         this.hemiLight.groundColor.setHex(0x232830);
@@ -2226,6 +2268,8 @@
 
       if (cfg.id === 'kosmos') {
         this.map = new Quake.MapKosmos(this.scene, this.tex);
+      } else if (cfg.id === 'huta' && Quake.MapHuta) {
+        this.map = new Quake.MapHuta(this.scene, this.tex);
       } else if (cfg.id === 'metro' && Quake.MapMetro) {
         this.map = new Quake.MapMetro(this.scene, this.tex);
       } else if (cfg.id === 'blokowisko' && Quake.MapBlokowisko) {
@@ -2258,18 +2302,37 @@
 
     _initUI() {
       const picker = document.getElementById('color-picker');
-      Quake.CONFIG.ARMOR_COLORS.forEach((c, idx) => {
+      Quake.CONFIG.ARMOR_COLORS.forEach((c) => {
         const sw = document.createElement('div');
-        sw.className = 'color-swatch' + (idx === 0 ? ' selected' : '');
+        const isSel = (c.hex === this.profile.color);
+        sw.className = 'color-swatch' + (isSel ? ' selected' : '');
         sw.style.background = c.hex;
         sw.title = c.name;
         sw.addEventListener('click', () => {
           document.querySelectorAll('.color-swatch').forEach((el) => el.classList.remove('selected'));
           sw.classList.add('selected');
           this.profile.color = c.hex;
+          try { localStorage.setItem('cargo_color', c.hex); } catch (e) {}
+          this._updateLoadoutPreview();
         });
         picker.appendChild(sw);
       });
+
+      // Przywróć zapisane ustawienia z localStorage do pól formularza
+      const nickInput = document.getElementById('input-nick');
+      if (nickInput && this.profile.nick) nickInput.value = this.profile.nick;
+      const sensInput = document.getElementById('input-sens');
+      const sensVal = document.getElementById('sens-val');
+      if (sensInput) sensInput.value = this.sensitivity.toFixed(1);
+      if (sensVal) sensVal.textContent = this.sensitivity.toFixed(1);
+      const qualSel = document.getElementById('select-quality');
+      if (qualSel) qualSel.value = this.currentQuality;
+      const roomInput = document.getElementById('input-room');
+      const savedRoom = localStorage.getItem('cargo_room');
+      if (roomInput && savedRoom) roomInput.value = savedRoom;
+      const limitSel = document.getElementById('select-limit');
+      const savedLimit = localStorage.getItem('cargo_limit');
+      if (limitSel && savedLimit) limitSel.value = savedLimit;
 
       this.setLightStrength(this.lightStrength);
       this._initCombatOverlay();
@@ -2277,13 +2340,45 @@
     }
 
     _injectNewUIControls() {
-      // 1. Dodaj 4. arenę "Stacja Metra '96" do listy wyboru map
+      // 1. Dodaj 4. arenę "Stacja Metra '96" oraz 5. arenę "Huta / Elektrociepłownia" do listy wyboru map
       const mapSel = document.getElementById('select-map');
       if (mapSel && Quake.MapMetro && !mapSel.querySelector('option[value="metro"]')) {
         const opt = document.createElement('option');
         opt.value = 'metro';
         opt.textContent = "Stacja Metra '96 (Podziemia + Pociągi)";
         mapSel.appendChild(opt);
+      }
+      if (mapSel && Quake.MapHuta && !mapSel.querySelector('option[value="huta"]')) {
+        const optH = document.createElement('option');
+        optH.value = 'huta';
+        optH.textContent = 'Huta / Elektrociepłownia (Komin + Kanały + Suwnica)';
+        mapSel.appendChild(optH);
+      }
+      if (mapSel && Quake.CONFIG.MAPS[this.currentMapId]) {
+        mapSel.value = this.currentMapId;
+        this._updateMapDesc(this.currentMapId);
+      }
+
+      // 1B. Przełącznik Poziomu Trudności (Łatwy / Normalny / Koszmar) pod wyborem jakości grafiki
+      const qualSel = document.getElementById('select-quality');
+      if (qualSel && !document.getElementById('select-difficulty')) {
+        const qRow = qualSel.closest('.form-row') || qualSel.parentElement;
+        if (qRow && qRow.parentElement) {
+          const dRow = document.createElement('div');
+          dRow.className = 'form-row';
+          dRow.innerHTML = `
+            <label for="select-difficulty">Poziom trudności (Solo i Skirmish):</label>
+            <select id="select-difficulty">
+              <option value="easy">Łatwy (Rezerwista — mniej obrażeń)</option>
+              <option value="normal">Normalny (Standard Areny)</option>
+              <option value="nightmare">Koszmar (Szybsi i celniejsi wrogowie)</option>
+            </select>
+          `;
+          qRow.insertAdjacentElement('afterend', dRow);
+          const dSel = document.getElementById('select-difficulty');
+          dSel.value = this.difficulty;
+          dSel.addEventListener('change', (e) => this._setDifficulty(e.target.value));
+        }
       }
 
       // 2. Dodaj przycisk TRYB SKIRMISH (BOTY AI) obok przycisku Solo
@@ -2386,6 +2481,7 @@
               if (this.progression.isSkinUnlocked(sid)) {
                 this.progression.setOption('selectedSkin', sid);
                 if (this.weapons && this.weapons.applySkin) this.weapons.applySkin(sid);
+                this._updateLoadoutPreview();
               } else {
                 this._refreshSkinDropdown();
               }
@@ -2394,6 +2490,7 @@
               this.progression.openProfileModal((skinId) => {
                 if (this.weapons && this.weapons.applySkin) this.weapons.applySkin(skinId);
                 this._refreshSkinDropdown();
+                this._updateLoadoutPreview();
               });
             });
           }
@@ -2608,14 +2705,37 @@
 
       grid.append(col1, col2, col3);
 
-      // Kolumna 1: Profil gracza i wybór areny
+      // Kolumna 1: Profil gracza, podgląd ekwipunku (pancerz + skórka) i wybór areny
       for (const id of ['input-nick', 'color-picker', 'select-map', 'map-desc']) {
         const n = grabNode(id);
         if (n && n !== card && n !== menu) col1.appendChild(n);
       }
+      const prevBox = document.createElement('div');
+      prevBox.id = 'cz-loadout-preview';
+      prevBox.style.cssText = 'display:grid;grid-template-columns:1fr 1fr;gap:8px;padding:8px 10px;background:rgba(6,11,20,0.68);border:1px solid rgba(92,238,255,0.28);border-radius:6px;font-family:monospace,sans-serif;';
+      prevBox.innerHTML = `
+        <div style="display:flex;align-items:center;gap:8px;">
+          <div id="cz-prev-armor-chip" style="width:30px;height:30px;border-radius:6px;border:2px solid #fff;box-shadow:0 0 12px #38d4ff66;flex-shrink:0;position:relative;overflow:hidden;">
+            <div style="position:absolute;left:5px;right:5px;top:9px;height:6px;background:#ffffffcc;border-radius:2px;"></div>
+          </div>
+          <div style="min-width:0;">
+            <div style="font-size:10px;color:#8fa6c2;letter-spacing:0.6px;">EXO-RANGER</div>
+            <div id="cz-prev-armor-name" style="font-size:12px;font-weight:bold;color:#fff;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">—</div>
+          </div>
+        </div>
+        <div style="display:flex;align-items:center;gap:8px;">
+          <div id="cz-prev-skin-chip" style="width:30px;height:30px;border-radius:6px;border:2px solid #ffd238;flex-shrink:0;"></div>
+          <div style="min-width:0;">
+            <div style="font-size:10px;color:#8fa6c2;letter-spacing:0.6px;">SKÓRKA BRONI</div>
+            <div id="cz-prev-skin-name" style="font-size:12px;font-weight:bold;color:#ffd238;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">Stal CNC</div>
+          </div>
+        </div>
+      `;
+      col1.appendChild(prevBox);
+      this._updateLoadoutPreview();
 
       // Kolumna 2: Grafika, czułość, światło, dźwięk i panel opcjonalnych trybów
-      for (const id of ['select-quality', 'input-sens', 'input-light', 'input-sfx', 'input-music', 'cz-opt-panel']) {
+      for (const id of ['select-quality', 'select-difficulty', 'input-sens', 'input-light', 'input-sfx', 'input-music', 'cz-opt-panel']) {
         const n = grabNode(id);
         if (n && n !== card && n !== menu) col2.appendChild(n);
       }
@@ -2748,6 +2868,36 @@
         ov.classList.remove('open');
         this._warmupRunning = false;
       }
+    }
+
+    _setDifficulty(level) {
+      const lvl = (level === 'easy' || level === 'nightmare') ? level : 'normal';
+      this.difficulty = lvl;
+      if (this.enemies && this.enemies.setDifficulty) this.enemies.setDifficulty(lvl);
+      if (this.bots && this.bots.setDifficulty) this.bots.setDifficulty(lvl);
+      try { localStorage.setItem('cargo_difficulty', lvl); } catch (e) {}
+    }
+
+    _updateLoadoutPreview() {
+      const aChip = document.getElementById('cz-prev-armor-chip');
+      const aName = document.getElementById('cz-prev-armor-name');
+      const sChip = document.getElementById('cz-prev-skin-chip');
+      const sName = document.getElementById('cz-prev-skin-name');
+      if (!aChip || !sChip) return;
+
+      const armorObj = (Quake.CONFIG && Quake.CONFIG.ARMOR_COLORS)
+        ? Quake.CONFIG.ARMOR_COLORS.find((c) => c.hex === this.profile.color)
+        : null;
+      aChip.style.background = `linear-gradient(145deg, ${this.profile.color}, #18202c)`;
+      aChip.style.boxShadow = `0 0 12px ${this.profile.color}88`;
+      if (aName) aName.textContent = armorObj ? armorObj.name : this.profile.color;
+
+      const skinId = (this.progression && this.progression.options.selectedSkin) ? this.progression.options.selectedSkin : 'cnc';
+      const skinObj = (Quake.WEAPON_SKINS) ? Quake.WEAPON_SKINS.find((s) => s.id === skinId) : null;
+      const swCol = skinObj ? skinObj.swatch : '#525d6e';
+      sChip.style.background = `linear-gradient(135deg, #ffffff44 0%, ${swCol} 45%, #11151d 100%)`;
+      sChip.style.boxShadow = `0 0 10px ${swCol}77`;
+      if (sName) sName.textContent = skinObj ? skinObj.name : 'Stal CNC';
     }
 
     _refreshSkinDropdown() {
@@ -2972,6 +3122,7 @@
 
       document.getElementById('select-map').addEventListener('change', (e) => {
         const selectedId = e.target.value;
+        try { localStorage.setItem('cargo_map', selectedId); } catch (err) {}
         this._updateMapDesc(selectedId);
         this._loadMap(selectedId);
         this._respawnPlayer();
@@ -2983,7 +3134,28 @@
       document.getElementById('input-sens').addEventListener('input', (e) => {
         this.sensitivity = parseFloat(e.target.value);
         document.getElementById('sens-val').textContent = this.sensitivity.toFixed(1);
+        try { localStorage.setItem('cargo_sens', this.sensitivity.toFixed(2)); } catch (err) {}
       });
+      const nickEl = document.getElementById('input-nick');
+      if (nickEl) {
+        nickEl.addEventListener('input', (e) => {
+          const val = e.target.value.trim();
+          this.profile.nick = val || 'Ranger';
+          try { localStorage.setItem('cargo_nick', this.profile.nick); } catch (err) {}
+        });
+      }
+      const roomEl = document.getElementById('input-room');
+      if (roomEl) {
+        roomEl.addEventListener('input', (e) => {
+          try { localStorage.setItem('cargo_room', e.target.value.trim()); } catch (err) {}
+        });
+      }
+      const limitEl = document.getElementById('select-limit');
+      if (limitEl) {
+        limitEl.addEventListener('change', (e) => {
+          try { localStorage.setItem('cargo_limit', e.target.value); } catch (err) {}
+        });
+      }
 
       const lightSlider = document.getElementById('input-light');
       if (lightSlider) {
@@ -2993,6 +3165,7 @@
 
       document.getElementById('select-quality').addEventListener('change', (e) => {
         this._applyQuality(e.target.value);
+        try { localStorage.setItem('cargo_quality', e.target.value); } catch (err) {}
       });
 
       document.getElementById('btn-solo').addEventListener('click', () => this._startSolo());
@@ -3662,11 +3835,12 @@
       document.getElementById('hud-score').textContent = this.player.score;
 
       const badge = document.getElementById('mode-badge');
+      const dTag = this.difficulty === 'easy' ? 'ŁATWY' : (this.difficulty === 'nightmare' ? 'KOSZMAR' : 'NORM');
       if (this.mode === 'solo') {
         const pTag = (this.progression && this.progression.options.perksEnabled) ? 'PERKI' : 'KLASYCZNY';
-        badge.textContent = `SOLO [${pTag}] — FALA ${this.enemies.wave}`;
+        badge.textContent = `SOLO [${pTag} • ${dTag}] — FALA ${this.enemies.wave}`;
       } else if (this.mode === 'skirmish') {
-        badge.textContent = `SKIRMISH FFA (CEL: ${this.skirmishLimit} PKT)`;
+        badge.textContent = `SKIRMISH [${dTag}] (CEL: ${this.skirmishLimit} PKT)`;
       } else if (this.mode === 'turniej') {
         badge.textContent = `TURNIEJ: ${this.network.roomName} (CEL: ${this.network.scoreLimit} PKT)`;
       }
@@ -4061,6 +4235,24 @@
 
       if (this.player.lavaCooldown > 0) this.player.lavaCooldown -= dt;
 
+      // Taśmociągi przyspieszające bieg (np. na arenie Huta / Elektrociepłownia!)
+      if (this.player.grounded && this.map && this.map.conveyors) {
+        const px = this.player.pos.x, py = this.player.pos.y, pz = this.player.pos.z;
+        for (let ci = 0; ci < this.map.conveyors.length; ci++) {
+          const cv = this.map.conveyors[ci];
+          if (px >= cv.minX && px <= cv.maxX && pz >= cv.minZ && pz <= cv.maxZ && py >= cv.minY && py <= cv.maxY) {
+            if (moveDir.lengthSq() === 0) {
+              this.player.vel.x = THREE.MathUtils.lerp(this.player.vel.x, cv.vx, Math.min(1, dt * 12));
+              this.player.vel.z = THREE.MathUtils.lerp(this.player.vel.z, cv.vz, Math.min(1, dt * 12));
+            } else {
+              this.player.vel.x += cv.vx;
+              this.player.vel.z += cv.vz;
+            }
+            break;
+          }
+        }
+      }
+
       const prevCfgH = cfg.HEIGHT;
       if (typeof prevCfgH === 'number') {
         cfg.HEIGHT = this.player.crouching ? Math.min(prevCfgH, 1.12) : this.basePlayerHeight;
@@ -4168,6 +4360,7 @@
     try {
       await window.Quake._threeReady;
       await loadOptionalModule('js/world/map-metro.js', () => Boolean(window.Quake.MapMetro));
+      await loadOptionalModule('js/world/map-huta.js', () => Boolean(window.Quake.MapHuta));
       await loadOptionalModule('js/gameplay/bots.js', () => Boolean(window.Quake.BotManager));
       await loadOptionalModule('js/gameplay/progression.js', () => Boolean(window.Quake.ProgressionManager));
       window.Quake.game = new Game();

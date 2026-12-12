@@ -445,6 +445,8 @@
       this.waveTimer = 0;
       this.wavePending = false;
       this.time = 0;
+      this.difficulty = 'normal';
+      this.diffMods = { hp: 1.0, speed: 1.0, damage: 1.0, fireRate: 1.0 };
 
       // Domyślne definicje 4 klas wrogów (łączone z Quake.CONFIG.ENEMIES jeśli istnieje)
       this.defaultDefs = {
@@ -614,10 +616,28 @@
       });
     }
 
+    setDifficulty(level = 'normal') {
+      const lvl = (level === 'easy' || level === 'nightmare') ? level : 'normal';
+      this.difficulty = lvl;
+      if (lvl === 'easy') {
+        this.diffMods = { hp: 0.78, speed: 0.88, damage: 0.68, fireRate: 1.28 };
+      } else if (lvl === 'nightmare') {
+        this.diffMods = { hp: 1.32, speed: 1.18, damage: 1.42, fireRate: 0.74 };
+      } else {
+        this.diffMods = { hp: 1.0, speed: 1.0, damage: 1.0, fireRate: 1.0 };
+      }
+    }
+
     _spawnEnemy(type, pos) {
-      const def = this._getDef(type);
-      const hpScale = 1 + Math.max(0, this.wave - 1) * 0.08;
-      const maxHp = Math.round(def.hp * hpScale);
+      const baseDef = this._getDef(type);
+      const dm = this.diffMods || { hp: 1.0, speed: 1.0, damage: 1.0, fireRate: 1.0 };
+      const def = Object.assign({}, baseDef, {
+        speed: baseDef.speed * dm.speed,
+        damage: Math.max(2, Math.round(baseDef.damage * dm.damage)),
+        fireRate: Math.max(0.28, baseDef.fireRate * dm.fireRate)
+      });
+      const hpScale = (1 + Math.max(0, this.wave - 1) * 0.08) * dm.hp;
+      const maxHp = Math.max(15, Math.round(baseDef.hp * hpScale));
 
       if (def.flying) {
         pos = pos.clone();
